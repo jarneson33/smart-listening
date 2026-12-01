@@ -1,0 +1,33 @@
+# Satellite1 variant for the OFFICIAL dashboard-style device config (the one the
+# FutureProof docs generate: url/ref/files package include of satellite1.base.yaml
+# + dashboard_build.yaml with YAML anchors feeding the ext_comp_* vars).
+#
+# Merge this into your existing device config: keep your api/wifi/logger/
+# micro_wake_word blocks as-is, swap the repo url/ref anchors to the PR #618
+# branch (feeds config AND custom components via the anchors), and add the
+# smart_listening package AFTER the Satellite1 package so its handlers merge
+# after the base ones.
+#
+# Requires the ESPHome Device Builder at >= 2026.11.1. Once Satellite1-ESPHome#618
+# merges and releases, revert url/ref to the official repo + release tag and
+# delete nothing else — the anchors keep working.
+
+packages:
+  FutureProofHomes.Satellite1:
+    url: &repo_url https://github.com/romiroprg/Satellite1-ESPHome
+    ref: &repo_ref fix/esphome-2026.11-audio-dacs
+    refresh: 1s
+    files:
+      # Main config files, don't remove
+    - config/satellite1.base.yaml
+    - config/common/dashboard_build.yaml
+    - path: config/common/components.external.yaml
+      vars:
+        ext_comp_repo_url: *repo_url
+        ext_comp_repo_ref: *repo_ref
+
+  smart_listening:
+    url: https://github.com/jarneson33/smart-listening
+    ref: c062d9194c7514975a8d227591b8f95844f404ff
+    files:
+    - esphome/smart-listening-sat1.yaml
