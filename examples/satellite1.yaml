@@ -1,15 +1,18 @@
 # Satellite1 device config for Smart Listening.
 #
-# Compile with ESPHome >= 2026.11.1 (the Smart Listening package needs the
-# wake-word-audio forwarding that shipped in 2026.11.0).
+# Compile with ESPHome >= 2026.11.1 (Smart Listening needs the wake-word-audio
+# forwarding that shipped in 2026.11.0). No Wi-Fi/api/ota blocks needed here: the
+# Satellite1 base config already defines them and provisions Wi-Fi via Bluetooth
+# (Improv) on first boot.
 #
-# Until FutureProofHomes/Satellite1-ESPHome#618 is merged and released, the
-# Satellite1 custom components do not compile against 2026.11. The two
-# ext_comp_* substitutions below point them at the PR author's branch (verified
-# building and running on a Satellite1 in that PR). Once a release includes the
-# fix, delete both substitutions and pin satellite1.yaml to that release tag.
+# Both the config and the custom components come from the PR #618 branch
+# (FutureProofHomes/Satellite1-ESPHome#618) so they stay self-consistent — that
+# branch is currently the only known state that compiles Sat1 against 2026.11.
+# Once the PR merges and a release ships, switch the satellite1 pin back to that
+# release tag and delete the two ext_comp_* substitutions.
 #
-# Pin both refs to a commit SHA once you have validated the build (branch names move).
+# Pin the smart_listening ref to a commit SHA (shown) so branch moves don't
+# silently change your firmware.
 
 substitutions:
   node_name: sat1-smart-listening
@@ -17,21 +20,6 @@ substitutions:
   ext_comp_repo_url: https://github.com/romiroprg/Satellite1-ESPHome
   ext_comp_repo_ref: fix/esphome-2026.11-audio-dacs
 
-esphome:
-  name: ${node_name}
-  friendly_name: ${friendly_name}
-
 packages:
-  satellite1: github://FutureProofHomes/Satellite1-ESPHome/config/satellite1.yaml@v0.2.2-beta.1
-  smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@sat1
-
-wifi:
-  networks:
-    - ssid: !secret wifi_ssid
-      password: !secret wifi_password
-
-api:
-ota:
-  platform: esphome
-
-logger:
+  satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
+  smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@c062d91
