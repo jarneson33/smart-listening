@@ -59,7 +59,7 @@ switch:
   - platform: template
     id: disable_buttons
     name: "Disable buttons"
-    entity_category: hidden
+    entity_category: diagnostic
     optimistic: true
     restore_mode: ALWAYS_OFF
   - platform: template
