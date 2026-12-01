@@ -304,9 +304,12 @@ voice_assistant:
                 sound_file: "error_cloud_expired"
 
   on_intent_start:
+    # Upstream uses 255 (full mute of the announcement stream), which silences the
+    # speaker during the assistant reply on Sat1's mixer topology. 0 keeps audio
+    # audible through the response — Smart Listening keeps the mic hot anyway.
     - mixer_speaker.apply_ducking:
         id: announcement_mixing_input
-        decibel_reduction: 255
+        decibel_reduction: 0
 
   # Stock on_end, with the speech run flag cleared once nothing is running.
   on_end:
