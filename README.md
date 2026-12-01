@@ -1,5 +1,17 @@
 # Smart Listening for Home Assistant
 
+> **⚠️ This is a public fork of [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening), adapted for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome).**
+>
+> The firmware package in `esphome/smart-listening.yaml` runs on a Satellite1 instead of the Voice PE. Changes vs. upstream:
+>
+> - `!extend btn_action` instead of `center_button` (Satellite1's action button id)
+> - Shims for four Voice PE stock internals the package lambdas reference: the `init_in_progress`, `color_changed` and `group_volume_changed` globals (always `false`) and a hidden always-off `disable_buttons` switch
+> - Everything else — the custom integration, scripts, cutoffs, decision log — is upstream code, unmodified
+>
+> **Build requirements:** ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, point the `ext_comp_repo_url`/`ext_comp_repo_ref` substitutions at `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs`. See [`examples/satellite1.yaml`](examples/satellite1.yaml).
+>
+> All credit for Smart Listening goes to upstream; please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening). The rest of this README is upstream's and describes the Voice PE unless noted.
+
 A Home Assistant custom integration and Voice PE firmware package that removes the wake word. You talk to your assistant the way you would talk to a person in the room ("Nova, what time is it?"), with no chime and no pause. The Voice PE sends the speech it hears to speech-to-text, and Smart Listening decides which of it was meant for the assistant. Only that speech reaches your conversation agent; the rest is dropped silently.
 
 Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Smart Announcements](https://github.com/mike-nott/smart-announcements).
