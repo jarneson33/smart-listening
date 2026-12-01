@@ -1,21 +1,11 @@
-# Smart Listening firmware package for the FutureProof Satellite1 (fork of
-# mike-nott/smart-listening, which targets the Home Assistant Voice PE).
-# Include it after the Satellite1 package:
+# Smart Listening firmware package for the Home Assistant Voice PE.
+# Include it after the stock Voice PE package:
 #
 #   packages:
-#     satellite1: github://FutureProofHomes/Satellite1-ESPHome/config/satellite1.yaml@<ref>
-#     smart_listening: github://jarneson33/smart-listening/esphome/smart-listening.yaml@<ref>
+#     voice_pe: github://esphome/home-assistant-voice-pe/home-assistant-voice.yaml@26.9.0
+#     smart_listening: !include packages/smart-listening.yaml
 #
-# Requires ESPHome >= 2026.11.0 (Smart Listening needs the wake-word-audio forwarding
-# that landed in 2026.11). The Satellite1 firmware itself only compiles against 2026.11
-# with FutureProofHomes/Satellite1-ESPHome PR #618 (branch fix/esphome-2026.11-audio-dacs
-# on romiroprg/Satellite1-ESPHome) until that fix is merged and released.
-#
-# Differences from the upstream Voice PE package (see README):
-#   - extends the Satellite1 action button (btn_action) instead of center_button
-#   - defines the Voice PE guard globals/switch the lambdas reference
-#     (init_in_progress, color_changed, group_volume_changed, disable_buttons)
-#     as always-inactive shims
+# Copy this file to /config/esphome/packages/ (with the ESPHome Device Builder add-on).
 #
 # With the "Smart Listening" switch on, the device starts a request whenever it hears
 # speech (on-device VAD), with no wake word and no chime. The Smart Listening agent in
@@ -32,34 +22,8 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
-  # --- Satellite1 compatibility shims ---
-  # Voice PE stock guard globals referenced by the lambdas below. Satellite1 has no
-  # equivalent features (factory-init progress, LED color animations, grouped volume),
-  # so these exist as always-false constants.
-  - id: init_in_progress
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: color_changed
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: group_volume_changed
-    type: bool
-    restore_value: no
-    initial_value: 'false'
 
 switch:
-  # --- Satellite1 compatibility shim ---
-  # Voice PE stock button-lock switch the guards below check (.state). Satellite1 has
-  # no button-lock feature; keep it present and permanently off.
-  - platform: template
-    id: disable_buttons
-    name: "Disable buttons"
-    entity_category: diagnostic
-    hidden: true
-    optimistic: true
-    restore_mode: ALWAYS_OFF
   - platform: template
     id: smart_listening
     name: "Smart Listening"
@@ -129,8 +93,7 @@ binary_sensor:
 
   # One press during a speech run ends it and starts a normal request.
   # Runs alongside the stock single-click handler, which stops the running request.
-  # Satellite1's action button is btn_action (Voice PE: center_button).
-  - id: !extend btn_action
+  - id: !extend center_button
     on_multi_click:
       - timing:
           - ON for at most 1s

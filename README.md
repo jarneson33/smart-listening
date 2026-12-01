@@ -1,14 +1,15 @@
 # Smart Listening for Home Assistant
 
-> **⚠️ This is a public fork of [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening), adapted for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome).**
+> **⚠️ This is a public fork of [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening), adding support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome).**
 >
-> The firmware package in `esphome/smart-listening.yaml` runs on a Satellite1 instead of the Voice PE. Changes vs. upstream:
+> It adds one file, `esphome/smart-listening-sat1.yaml` — a Satellite1 variant of the Voice PE firmware package. **No upstream files are modified**, so the Voice PE path is untouched and this can merge back cleanly. The variant differs from `smart-listening.yaml` in exactly two ways:
 >
 > - `!extend btn_action` instead of `center_button` (Satellite1's action button id)
 > - Shims for four Voice PE stock internals the package lambdas reference: the `init_in_progress`, `color_changed` and `group_volume_changed` globals (always `false`) and a hidden always-off `disable_buttons` switch
-> - Everything else — the custom integration, scripts, cutoffs, decision log — is upstream code, unmodified
 >
 > **Build requirements:** ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, point the `ext_comp_repo_url`/`ext_comp_repo_ref` substitutions at `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs`. See [`examples/satellite1.yaml`](examples/satellite1.yaml).
+>
+> **Syncing upstream changes:** when `smart-listening.yaml` changes upstream, re-apply the two deltas above to `smart-listening-sat1.yaml` (`diff` the two files in this repo shows exactly where they live).
 >
 > All credit for Smart Listening goes to upstream; please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening). The rest of this README is upstream's and describes the Voice PE unless noted.
 
