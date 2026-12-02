@@ -1,20 +1,18 @@
 # Smart Listening for Home Assistant
 
-> **⚠️ This is a public fork of [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening), adding support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome).**
+> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It adds support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) and makes several deliberate changes to the upstream Voice PE package (listed below). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
 >
-> It adds one file, `esphome/smart-listening-sat1.yaml` — a Satellite1 variant of the Voice PE firmware package. **No upstream files are modified**, so the Voice PE path is untouched and this can merge back cleanly. The variant differs from `smart-listening.yaml` in these ways:
+> **Changes vs upstream `smart-listening.yaml`:**
 >
-> - `!extend btn_action` instead of `center_button` (Satellite1's action button id)
-> - Shims for Voice PE stock internals the package lambdas reference: the `color_changed` and `group_volume_changed` globals (always `false`) and an always-off `disable_buttons` switch (`init_in_progress` already exists on Sat1; the `hey_mycroft` cutoff line is dropped since Sat1 ships only `okay_nabu`/`hey_jarvis`)
-> - LED phase assignments use the base config's `${voice_assist_*_phase_id}` substitution literals instead of raw ints — the stock `control_leds` script compares against those literals, so raw ints silently match no LED branch (upstream latent bug)
-> - The Smart Listening wake-word branch sets the "waiting" phase so the ring slow-spins as confirmation the device is listening (VAD starts the run before the word is confirmed, so it must be set unconditionally)
-> - No `on_intent_start` ducking — upstream's 255 dB duck of the announcement stream silences the assistant reply; stock defines no ducking at all
+> - LED phase assignments use the stock `${voice_assist_*_phase_id}` substitution literals instead of raw ints — the stock `control_leds` script compares against those literals, so upstream's raw ints silently match no LED branch
+> - The Smart Listening wake-word branch sets the "waiting" phase so the ring slow-spins as confirmation the device is listening (set unconditionally: VAD starts the run before the wake word is confirmed, so a guarded set is often skipped)
+> - No `on_intent_start` ducking — upstream's 255 dB duck of the announcement stream silences the assistant reply; stock firmware defines no ducking at all
+>
+> **Satellite1 support** lives in a separate file, `esphome/smart-listening-sat1.yaml` — a Satellite1 variant of the package that additionally swaps `center_button` for `btn_action`, shims the Voice PE stock internals the lambdas reference (`color_changed`, `group_volume_changed`, an always-off `disable_buttons`; `init_in_progress` already exists on Sat1), and drops the `hey_mycroft` cutoff line (Sat1 ships only `okay_nabu`/`hey_jarvis`).
 >
 > **Build requirements:** ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, point the `ext_comp_repo_url`/`ext_comp_repo_ref` substitutions at `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs`. That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`. See [`examples/satellite1.yaml`](examples/satellite1.yaml) and [`examples/satellite1-dashboard.yaml`](examples/satellite1-dashboard.yaml) (dashboard-style device config variant).
 >
-> **Syncing upstream changes:** when `smart-listening.yaml` changes upstream, re-apply the deltas above to `smart-listening-sat1.yaml` (`diff` the two files in this repo shows exactly where they live).
->
-> All credit for Smart Listening goes to upstream; please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening). The rest of this README is upstream's and describes the Voice PE unless noted.
+> The rest of this README is upstream's and describes the Voice PE unless noted.
 
 A Home Assistant custom integration and Voice PE firmware package that removes the wake word. You talk to your assistant the way you would talk to a person in the room ("Nova, what time is it?"), with no chime and no pause. The Voice PE sends the speech it hears to speech-to-text, and Smart Listening decides which of it was meant for the assistant. Only that speech reaches your conversation agent; the rest is dropped silently.
 

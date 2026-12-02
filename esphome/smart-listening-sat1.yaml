@@ -1,8 +1,8 @@
 # Smart Listening firmware package for the FutureProof Satellite1.
 #
 # This is a Satellite1 variant of smart-listening.yaml (which targets the Home
-# Assistant Voice PE). The Voice PE file is untouched; everything device-specific
-# lives here. Include this file instead of the Voice PE one:
+# Assistant Voice PE); everything device-specific lives here. Include this file
+# instead of the Voice PE one:
 #
 #   packages:
 #     satellite1: github://FutureProofHomes/Satellite1-ESPHome/config/satellite1.yaml@<ref>
@@ -13,12 +13,13 @@
 # with FutureProofHomes/Satellite1-ESPHome PR #618 (branch fix/esphome-2026.11-audio-dacs
 # on romiroprg/Satellite1-ESPHome) until that fix is merged and released.
 #
-# Differences from smart-listening.yaml (keep this list current when syncing
-# upstream changes into this file):
+# Differences from smart-listening.yaml (this file's own deltas only — the LED
+# phase, wake-word-LED, and ducking changes are shared and already in both):
 #   - extends the Satellite1 action button (btn_action) instead of center_button
 #   - defines the Voice PE guard globals/switch the lambdas reference
-#     (init_in_progress, color_changed, group_volume_changed, disable_buttons)
-#     as always-inactive shims
+#     (color_changed, group_volume_changed, disable_buttons) as always-inactive
+#     shims; init_in_progress needs no shim (Sat1's base declares it) and the
+#     hey_mycroft cutoff line is dropped (Sat1 ships only okay_nabu/hey_jarvis)
 #
 # With the "Smart Listening" switch on, the device starts a request whenever it hears
 # speech (on-device VAD), with no wake word and no chime. The Smart Listening agent in

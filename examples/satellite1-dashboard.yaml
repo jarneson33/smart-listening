@@ -35,6 +35,6 @@ packages:
 
   smart_listening:
     url: https://github.com/jarneson33/smart-listening
-    ref: d9fe7cdc56dd4d39afcaefd53016441d519819cb
+    ref: 9306942024f893009dc3be5ae500ca0a571a9404
     files:
     - esphome/smart-listening-sat1.yaml
