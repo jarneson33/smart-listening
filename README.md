@@ -59,7 +59,7 @@ Requests that do not come from speech detection (the centre button, or a wake wo
 - A Home Assistant Voice PE or [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) with its firmware built from YAML in the ESPHome Device Builder add-on (an adopted device)
 - A speech-to-text engine (local Whisper or Speech-to-Phrase, Home Assistant Cloud, etc.). Every unmuted device sends all the speech it hears, so a local engine needs headroom
 - A conversation agent to answer requests (MCP Assist, OpenAI, Ollama, the built-in Assist agent, etc.)
-- Optional: a classifier (see [Classifiers](#classifiers))
+- Optional: a classifier (see [Classifiers](docs/classifiers.md))
 
 ## Installation
 
@@ -157,71 +157,12 @@ With the switch on:
 
 ## Configuration
 
-Open **Smart Listening → Configure** on the agent to change any setting. Changes apply straight away, without a restart.
+Open **Smart Listening → Configure** on the agent to change any setting. Changes apply straight away, without a restart. The full reference lives in the docs:
 
-| Setting | Default | What it does |
-| --- | --- | --- |
-| Conversation agent | | The agent that answers accepted requests |
-| Backup conversation agent | None | Answers when the main agent is missing, fails, times out or reports a server error |
-| Agent timeout | 60 s | How long an agent may take to answer before it counts as failed |
-| Handle Voice PE timers | On | Timer commands are handled by Smart Listening on the device that heard them (see [Timers](#timers)) |
-| Timer threshold | 0.6 | How sure the classifier must be that a request is a timer command |
-| Assistant names | | Names the assistant answers to, comma separated |
-| Classifier | Clef | How speech containing the name is judged |
-| Request threshold | Clef 0.5, Jev 0.7, others 0.8 | How sure the classifier must be that speech containing the name is a request |
-| Request threshold when the wake word was heard | 0.6 | Used instead when the device's wake word model also heard the name |
-| Follow-up threshold | 0.8 | How sure the classifier must be that speech after a reply continues the conversation |
-| Keep listening after every answer | On | The device listens again straight after each answer; what it hears is judged as a follow-up. Off: only when the agent asks a question |
-| Name pause | 0 ms (off) | When the name is said on its own, the device ends the utterance after this much silence instead of waiting for Home Assistant's end-of-speech detection. Needs the Smart Listening firmware package with the "Name pause" number; sent to every device that uses this assistant |
-| Follow-up window | 20 s | How long after a reply speech without the name is checked as a follow-up. 0 turns follow-ups off |
-| Decision log | Off | Writes every decision and its transcript to `config/smart_listening/decisions.jsonl` |
+- **[Configuration reference](docs/configuration.md)** — every setting and its default, plus how to tune the thresholds
+- **[Classifiers](docs/classifiers.md)** — the classifier options (self-hosted Clef, Clef on Cloudflare, Jev, any OpenAI-compatible endpoint, name only) and measured comparisons
 
-### Classifiers
-
-The classifier is only asked about speech that contains the name (or something close to it), and about speech inside the follow-up window. Everything else is ignored without a model call.
-
-[Clef](https://huggingface.co/Cloudflare/clef) is Cloudflare's open-weight decision model (Apache 2.0), API-compatible with TypeSafe's Jev. You can run it yourself or use it on Cloudflare Workers AI. Both use the same model and the same request, so the same default threshold.
-
-#### Clef (self-hosted)
-Download [`Cloudflare/clef`](https://huggingface.co/Cloudflare/clef) from Hugging Face and serve it with SGLang, as the model card describes; the server answers at `/v1/systemone`. The full model needs a large GPU (around 55 GB of weights in BF16); community quantised builds, such as NVFP4, need less. Enter the full decision endpoint, for example `http://192.168.1.20:30000/v1/systemone`, and the model name your server uses (`Cloudflare/clef` on SGLang). Typically 70 to 100 ms per decision on a local GPU, and nothing leaves your network.
-
-#### Clef on Cloudflare Workers AI
-The same model, hosted by Cloudflare (`@cf/cloudflare/clef`), for when you do not have a GPU for it. You need your Cloudflare account ID and an API token with Workers AI permission. Choose `clef`, or `clef-flash` for the smaller, cheaper model. Cloudflare lists Clef at $0.24 per million input tokens with zero data retention. Its speed and scores on Workers AI have not been measured for Smart Listening yet; the threshold is the one measured on the self-hosted weights, and `clef-flash` may need its own.
-
-Transcripts that contain the name, and speech inside the follow-up window, are sent to Cloudflare. If Workers AI cannot be reached, Smart Listening falls back to the name-only rule below.
-
-#### Jev (TypeSafe, cloud)
-TypeSafe's hosted System One model, for when you do not run a decision server yourself. You need an API key from TypeSafe. The model is pinned to `jev-1.14.0`, because `jev-latest` changes with each release and thresholds are tuned to one version. Around 150 to 180 ms per decision. Pricing is per input token (output is free), which comes to pennies a month for a household.
-
-Transcripts that contain the name, and speech inside the follow-up window, are sent to TypeSafe. If Jev cannot be reached, Smart Listening falls back to the name-only rule below.
-
-#### OpenAI-compatible endpoint
-Any chat completions API: Ollama, vLLM, LM Studio, or a cloud provider. Enter the base URL (for example `http://192.168.1.20:11434/v1`), the model name and, if needed, an API key. The model is asked for a JSON answer with a confidence score. This is slower than a dedicated decision model and its scores are less well calibrated, so expect to tune the thresholds.
-
-#### Name only
-No model. Speech is answered when the name is among its first three words. There are no follow-ups. This is the simplest option, and it still ignores everything that does not start with the name.
-
-### How the classifiers compare
-
-Measured on 66 real transcripts from one home: 38 requests to the assistant, and 28 lines of side talk that mention the assistant by name ("did you ask Nova to set the timer?"). Speech without the name never reaches the classifier, so it is not in this set.
-
-| Classifier | Threshold | Requests answered | Side talk answered |
-| --- | --- | --- | --- |
-| Jev `jev-1.14.0` | 0.7 | 37 of 38 | 1 of 28 |
-| Jev `jev-1.14.0` | 0.6 | 38 of 38 | 2 of 28 |
-| Clef (self-hosted, NVFP4 build) | 0.5 | 34 of 38 | 1 of 28 |
-
-On follow-ups, Jev accepted all 7 genuine follow-ups and none of the 5 unrelated lines, at any threshold from 0.5 to 0.8.
-
-### Tuning the thresholds
-
-- **It answers things it should not**: raise the request threshold, or the wake word threshold if the decision log shows a `wake_hint` on those lines
-- **It misses requests**: lower the request threshold a little, and check the transcripts: a request that never contains the name cannot be answered
-- **Follow-ups are missed or picked up wrongly**: adjust the follow-up threshold, or shorten the window
-
-Turn on the decision log while tuning. Each line holds the transcript, the name match, the classifier's scores and the decision.
-
-### Timers
+## Timers
 
 Home Assistant's satellite timers (the LED ring countdown and the ring when it ends) only start when Home Assistant's own timer command runs for that device. LLM agents usually can't do that, so Smart Listening handles timers itself:
 
@@ -240,7 +181,7 @@ Measured on 60 labelled requests (40 timer commands, 5 reminders, 15 that only m
 
 Timers need a classifier (not "name only") and work in English only. Requests in other languages go to the agent.
 
-### When the conversation agent is down
+## When the conversation agent is down
 
 If the agent that answers requests can't be reached, Smart Listening does not leave you in silence:
 
@@ -253,7 +194,7 @@ While the main agent keeps failing, **Settings → Repairs** shows "Nova: \<agen
 
 The decision log records which agent answered (`answered_by`) and why the others failed (`agent_error`, `backup_error`).
 
-### Late replies (for agents)
+## Late replies (for agents)
 
 Some agents answer at once ("On it.") and send the result later. Send that later answer through the `smart_listening.reply` action instead of an announcement, so it plays where the room's replies play: from the device, or from the room speaker set in **Room speaker script**. Afterwards the device listens, and what it hears is judged as a follow-up.
 
@@ -320,9 +261,9 @@ This fork is not a plain mirror. Everything below is this repo's own work on top
 
 ## Development
 
-The repo holds the ESPHome firmware packages and the vendored integration.
+The repo holds the ESPHome firmware packages, the vendored integration, and the docs pages (`docs/`).
 
-When upstream's `esphome/smart-listening.yaml` changes, diff it against the previous upstream version and carry the changes into both `esphome/smart-listening.yaml` and `esphome/smart-listening-sat1.yaml` (the sat1 file's header lists its own device-specific deltas). Do the same for `custom_components/smart_listening` when pulling upstream integration changes, keeping the fork change listed at the top of this README.
+When upstream's `esphome/smart-listening.yaml` changes, diff it against the previous upstream version and carry the changes into both `esphome/smart-listening.yaml` and `esphome/smart-listening-sat1.yaml` (the sat1 file's header lists its own device-specific deltas). Do the same for `custom_components/smart_listening` when pulling upstream integration changes, keeping the fork change listed under [Changes vs upstream](#changes-vs-upstream).
 
 Tests use Home Assistant's own helpers:
 
