@@ -263,6 +263,54 @@ voice_assistant:
           then:
             - lambda: id(voice_assistant_phase) = ${voice_assist_thinking_phase_id};
             - script.execute: control_leds
+  # Stock ducks media at every run start so the wake chime carries over music.
+  # Smart Listening starts a run on any room speech, so that duck fired even for
+  # ambient conversation HA then rejects. Duck at run start only in wake-word
+  # mode (switch off); during Smart Listening runs the duck moves to the reply
+  # (on_intent_progress / on_tts_start below). Rejected runs never stream TTS,
+  # so they never duck. on_end restores the volume either way.
+  on_start:
+    then:
+      - if:
+          condition:
+            switch.is_off: smart_listening
+          then:
+            - mixer_speaker.apply_ducking:
+                id: media_mixing_input
+                decibel_reduction: 20
+                duration: 0.0s
+  # Stock on_intent_progress (reply phase + stop-word arming) plus the duck moved
+  # here: the reply is the first moment media should be quieter during a run.
+  on_intent_progress:
+    then:
+      - if:
+          condition:
+            # A nonempty x variable means a streaming TTS url was sent to the media player
+            lambda: 'return !x.empty();'
+          then:
+            - mixer_speaker.apply_ducking:
+                id: media_mixing_input
+                decibel_reduction: 20
+                duration: 0.25s
+            - lambda: id(voice_assistant_phase) = ${voice_assist_replying_phase_id};
+            - script.execute: control_leds
+            # Start a script that would potentially enable the stop word if the response is longer than a second
+            - script.execute: activate_stop_word_once
+  on_tts_start:
+    then:
+      - if:
+          condition:
+            # The intent_progress trigger didn't start the TTS Reponse
+            lambda: 'return id(voice_assistant_phase) != ${voice_assist_replying_phase_id};'
+          then:
+            - mixer_speaker.apply_ducking:
+                id: media_mixing_input
+                decibel_reduction: 20
+                duration: 0.25s
+            - lambda: id(voice_assistant_phase) = ${voice_assist_replying_phase_id};
+            - script.execute: control_leds
+            # Start a script that would potentially enable the stop word if the response is longer than a second
+            - script.execute: activate_stop_word_once
   on_error:
     then:
       - if:
