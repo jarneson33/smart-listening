@@ -5,7 +5,7 @@
     "ai_voice.voice_assistants"
   ],
   "codeowners": [
-    "@mike-nott"
+    "@jarneson33"
   ],
   "config_flow": true,
   "dependencies": [
