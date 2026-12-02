@@ -240,6 +240,13 @@ micro_wake_word:
                                     - text_sensor.template.publish:
                                         id: smart_listening_wake_word
                                         state: !lambda return wake_word;
+                                    # Immediate feedback: slow-spin "waiting" LEDs while HA
+                                    # judges the run (on_listening stays quiet during runs).
+                                    # Set unconditionally: VAD usually starts the run a moment
+                                    # BEFORE the wake word is confirmed, so the start branch
+                                    # below is often skipped.
+                                    - lambda: id(voice_assistant_phase) = ${voice_assist_waiting_for_command_phase_id};
+                                    - script.execute: control_leds
                                     - if:
                                         condition:
                                           not: voice_assistant.is_running
@@ -248,10 +255,6 @@ micro_wake_word:
                                           - binary_sensor.template.publish:
                                               id: smart_listening_run
                                               state: true
-                                          # Immediate feedback: slow-spin "waiting" LEDs while HA
-                                          # judges the run (on_listening stays quiet during runs).
-                                          - lambda: id(voice_assistant_phase) = ${voice_assist_waiting_for_command_phase_id};
-                                          - script.execute: control_leds
                                           - voice_assistant.start:
 
 voice_assistant:
