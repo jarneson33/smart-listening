@@ -161,10 +161,6 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 - **[Configuration reference](docs/configuration.md)** — every setting and its default, plus how to tune the thresholds
 - **[Classifiers](docs/classifiers.md)** — the classifier options (self-hosted Clef, Clef on Cloudflare, Jev, any OpenAI-compatible endpoint, name only) and measured comparisons
 
-## Timers
-
-Timer requests ("Nova, set a timer for 10 minutes") are passed to the conversation agent like any other request. Home Assistant's built-in timer handling runs them natively when the agent **prefers handling commands locally** — this fork removed upstream's custom timer path, which intercepted timer requests and competed with that handling instead of using it (see [Changes vs upstream](#changes-vs-upstream)).
-
 ## When the conversation agent is down
 
 If the agent that answers requests can't be reached, Smart Listening does not leave you in silence:
