@@ -40,17 +40,6 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
 from .classifier import make_classifier
-from .timers import (
-    ACTION_INTENTS,
-    NEEDS_DURATION,
-    TIMER_ACTIONS,
-    confirmation,
-    is_all,
-    mentions_time,
-    parse_duration,
-    parse_name,
-    slots_for,
-)
 from .const import (
     AGENT_ISSUE_AFTER,
     CLASSIFIER_DISPLAY_NAMES,
@@ -71,8 +60,6 @@ from .const import (
     CONF_REPLY_SCRIPT,
     CONF_NAMES,
     CONF_TARGET_AGENT,
-    CONF_TIMER_THRESHOLD,
-    CONF_TIMERS,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
     DEVICE_REPLIES,
@@ -285,14 +272,12 @@ class SmartListeningAgent(conversation.ConversationEntity):
         self._target_agent: str = opts[CONF_TARGET_AGENT]
         self._backup_agent: str = opts.get(CONF_BACKUP_AGENT) or ""
         self._agent_timeout = float(opts[CONF_AGENT_TIMEOUT])
-        self._handle_timers = bool(opts[CONF_TIMERS])
         self._keep_listening = bool(opts[CONF_KEEP_LISTENING])
         self._name_pause = int(opts[CONF_NAME_PAUSE])
         self._reply_script: str = opts.get(CONF_REPLY_SCRIPT) or ""
         # assist_satellite entity_id -> (Voice PE media player, volume) to restore once the
         # satellite starts listening after a greeting played on the room speaker
         self._restore_volume: dict[str, tuple[str, float]] = {}
-        self._timer_threshold = float(opts[CONF_TIMER_THRESHOLD])
         self._entry_id = entry.entry_id
         self._title = entry.title
         # Consecutive failures, and whether this agent raised a repair issue. An issue can
@@ -817,14 +802,8 @@ class SmartListeningAgent(conversation.ConversationEntity):
                     return _silent(user_input)
                 return await self._answer(user_input, rec)
             rec = {"kind": "passthrough", "device_id": user_input.device_id, "text": user_input.text}
-            result, timer = await self._try_timer(user_input, user_input.text)
-            if timer:
-                rec["timer"] = timer
-            if result is not None:
-                rec["answered_by"] = "timers"
-            else:
-                result, info = await self._forward(user_input)
-                rec.update(info)
+            result, info = await self._forward(user_input)
+            rec.update(info)
             rec["reply"] = _speech(result)[:300]
             result = self._note_invitation(user_input, result, rec)
             self._log(rec)
@@ -867,93 +846,13 @@ class SmartListeningAgent(conversation.ConversationEntity):
             user_input.text = rec["request"]
         self._show_thinking(user_input.device_id)
         start = time.monotonic()
-        result, timer = await self._try_timer(user_input, rec["text"])
-        if timer:
-            rec["timer"] = timer
-        if result is not None:
-            rec["answered_by"] = "timers"
-            info: dict[str, Any] = {}
-        else:
-            result, info = await self._forward(user_input)
+        result, info = await self._forward(user_input)
         rec.update(info)
         rec["reply"] = _speech(result)[:300]
         rec["agent_ms"] = round((time.monotonic() - start) * 1000)
         result = self._note_invitation(user_input, result, rec)
         self._log(rec)
         return result
-
-    # Timers ---------------------------------------------------------------------------
-
-    async def _try_timer(
-        self, user_input: conversation.ConversationInput, text: str
-    ) -> tuple[conversation.ConversationResult | None, dict[str, Any] | None]:
-        """Handle a Voice PE timer request here. Returns (result, log info); a None result
-        means "pass it to the agent". Requests without a time word cost nothing."""
-        if not self._handle_timers or self._classifier is None:
-            return None, None
-        request = _strip_name(text, self._names)
-        if not mentions_time(request):
-            return None, None
-        answer = await self._classifier.timer_action(request)
-        self._classifier_health({"timer": answer})
-        info: dict[str, Any] = {"request": request, "ms": answer.get("ms")}
-        if "error" in answer:
-            info["error"] = answer["error"]
-            return None, info
-        action, p = answer["best"], answer["p"]
-        info.update(action=action, p=p)
-        if action not in TIMER_ACTIONS or p < self._timer_threshold:
-            return None, info
-        if action == "cancel" and is_all(request):
-            action = "cancel_all"
-        seconds = parse_duration(request) if action in NEEDS_DURATION else None
-        if action in NEEDS_DURATION and not seconds:
-            info["error"] = "no duration"
-            return None, info
-        name = parse_name(request) if action != "cancel_all" else None
-        slots: dict[str, Any] = slots_for(seconds) if seconds else {}
-        if name:
-            slots["name"] = {"value": name}
-        info.update(intent=ACTION_INTENTS[action], seconds=seconds, name=name)
-
-        from homeassistant.components.intent.timers import (  # noqa: PLC0415
-            MultipleTimersMatchedError,
-            TimerNotFoundError,
-            TimersNotSupportedError,
-        )
-
-        try:
-            response = await intent.async_handle(
-                self.hass,
-                DOMAIN,
-                ACTION_INTENTS[action],
-                slots,
-                request,
-                user_input.context,
-                user_input.language,
-                "conversation",
-                user_input.device_id,
-                user_input.satellite_id,
-                self.entity_id,
-            )
-        except TimersNotSupportedError:
-            info["error"] = "device has no timers"
-            return None, info
-        except TimerNotFoundError:
-            speech = f"I couldn't find the {name} timer." if name else "I couldn't find that timer."
-            info["error"] = "timer not found"
-        except MultipleTimersMatchedError:
-            speech = "There's more than one timer. Please say which one."
-            info["error"] = "several timers matched"
-        except intent.IntentError as err:
-            info["error"] = repr(err)[:200]
-            return None, info
-        else:
-            speech = confirmation(action, seconds, name, response.speech_slots)
-        result = _spoken(user_input, speech)
-        if user_input.device_id:
-            self._last_reply[user_input.device_id] = (time.monotonic(), speech)
-        return result, info
 
     # Health: warnings and repair issues -----------------------------------------------
 
@@ -997,7 +896,7 @@ class SmartListeningAgent(conversation.ConversationEntity):
         self._agent_issue = True
 
     def _classifier_health(self, rec: dict[str, Any]) -> None:
-        results = [r for r in (rec.get("address"), rec.get("followup"), rec.get("timer")) if r]
+        results = [r for r in (rec.get("address"), rec.get("followup")) if r]
         if not results:
             return
         errors = [r["error"] for r in results if "error" in r]

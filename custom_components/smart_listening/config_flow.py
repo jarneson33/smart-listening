@@ -43,8 +43,6 @@ from .const import (
     CONF_REPLY_SCRIPT,
     CONF_NAMES,
     CONF_TARGET_AGENT,
-    CONF_TIMER_THRESHOLD,
-    CONF_TIMERS,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
     DOMAIN,
@@ -285,8 +283,6 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Required(CONF_KEEP_LISTENING): _BOOL,
                         vol.Required(CONF_NAME_PAUSE): _PAUSE,
                         vol.Optional(CONF_REPLY_SCRIPT): _SCRIPT,
-                        vol.Required(CONF_TIMERS): _BOOL,
-                        vol.Required(CONF_TIMER_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_DECISION_LOG): _BOOL,
                     }
                 ),

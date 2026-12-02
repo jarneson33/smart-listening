@@ -21,7 +21,6 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Choice of Classifier**: Clef (self-hosted or on Cloudflare), Jev (TypeSafe cloud), any OpenAI-compatible endpoint, or no model at all
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
 - ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
-- ✅ **Satellite Timers**: "Nova, set a timer for 10 seconds" starts the device's own timer (LED countdown, ring) in about a tenth of a second, without the conversation agent, and loose wording works too
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
 - ✅ **Visible Failures**: An agent or classifier that stops answering shows under Settings → Repairs until it recovers
 - ✅ **Decision Log**: Optional log of every decision, with scores, for tuning
@@ -164,22 +163,7 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 
 ## Timers
 
-Home Assistant's satellite timers (the LED ring countdown and the ring when it ends) only start when Home Assistant's own timer command runs for that device. LLM agents usually can't do that, so Smart Listening handles timers itself:
-
-1. An accepted request that mentions a time ("timer", "minutes", "how long", "half an hour"...) is put to the classifier as one question: start, cancel, add time, take off time, pause, resume, how long's left, a reminder, or something else. Requests without a time word go straight to the conversation agent, with no extra delay.
-2. If it's a timer command with a score of at least the timer threshold, Smart Listening reads the duration ("10 seconds", "an hour and a half", "ninety seconds") and the timer's name ("the pasta timer"), runs the timer command on the device that heard it, and replies ("Timer set for 10 seconds.").
-3. Anything else goes to the conversation agent as usual: reminders with a message ("remind me in 15 minutes to take the washing out"), questions that only mention a time, low scores, or a duration it can't read.
-
-Loose wording works: "time the eggs, 6 minutes", "count down three minutes", "give the timer another two minutes", "how long until the pasta's done?". Named timers, "cancel all the timers", and pressing the device's button and asking all work too. To stop a ringing timer, say the assistant's name or press the button, as usual.
-
-Measured on 60 labelled requests (40 timer commands, 5 reminders, 15 that only mention a time):
-
-| Classifier | Time per check | Right | Wrong timer action at 0.6 | Timer commands left to the agent |
-| --- | --- | --- | --- | --- |
-| Clef (self-hosted) | 68 ms (median) | 53/60 | 0 | 1 |
-| Jev `jev-1.14.0` | 186 ms (median) | 58/60 | 0 | 2 |
-
-Timers need a classifier (not "name only") and work in English only. Requests in other languages go to the agent.
+Timer requests ("Nova, set a timer for 10 minutes") are passed to the conversation agent like any other request. Home Assistant's built-in timer handling runs them natively when the agent **prefers handling commands locally** — this fork removed upstream's custom timer path, which intercepted timer requests and competed with that handling instead of using it (see [Changes vs upstream](#changes-vs-upstream)).
 
 ## When the conversation agent is down
 
@@ -222,7 +206,7 @@ Smart Listening changes what your devices send off the device:
 
 ## Troubleshooting
 
-Common problems and fixes — nothing answers, timer requests going to the agent, missing names in transcripts, answering the TV — are covered in the **[troubleshooting guide](docs/troubleshooting.md)**, along with how to turn Smart Listening off.
+Common problems and fixes — nothing answers, missing names in transcripts, answering the TV, agent failures — are covered in the **[troubleshooting guide](docs/troubleshooting.md)**, along with how to turn Smart Listening off.
 
 ## Changes vs upstream
 
@@ -235,6 +219,8 @@ This fork is not a plain mirror. Everything below is this repo's own work on top
 - No `on_intent_start` ducking — upstream's 255 dB duck of the announcement stream silences the assistant reply; stock firmware defines no ducking at all
 
 **Satellite1 support (`esphome/smart-listening-sat1.yaml`):** a Satellite1 variant of the package that swaps `center_button` for `btn_action`, shims the Voice PE stock internals the lambdas reference (`color_changed`, `group_volume_changed`, an always-off `disable_buttons`; `init_in_progress` already exists on Sat1), and drops the `hey_mycroft` cutoff line (Sat1 ships only `okay_nabu`/`hey_jarvis`).
+
+**No custom timer handling:** upstream intercepts timer requests and runs them through the classifier itself (the `Handle Voice PE timers` option). This fork removes that path entirely: timer requests go to the conversation agent, and Home Assistant's built-in timer intents handle them natively when the agent prefers local commands. Upstream's timer interception bypasses the "prefer handling commands locally" machinery rather than using it, so timers behaved differently depending on the agent.
 
 **Vendored integration (`custom_components/smart_listening`):** vendored from upstream 0.6.3 and **versioned independently** — this fork's releases start at `0.7.0` and follow their own decisions, not upstream's version numbers. Its one behavioral change vs upstream: **the name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
 

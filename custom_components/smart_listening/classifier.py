@@ -19,7 +19,6 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.httpx_client import get_async_client
 
-from .timers import TIMER_CRITERIA, TIMER_KEY, TIMER_QUESTION, timer_state
 from .const import (
     CLASSIFIER_CLEF,
     CLASSIFIER_CLEF_CLOUD,
@@ -107,21 +106,6 @@ class Classifier:
         rec = await self.ask(f'Assistant said: "{said[:500]}"\nNew speech: "{text}"', FOLLOWUP_QUESTIONS)
         rec["p"] = ((rec.get("answers") or {}).get(FOLLOWUP) or {}).get("followup", 0.0)
         return rec
-
-    async def timer_action(self, text: str) -> dict[str, Any]:
-        """What a request mentioning a time wants: {"best", "p", "probs", "ms"} or {"error", "ms"}.
-
-        Always uses the documented "instructions" field, which the timer threshold was
-        measured with (see timers.py)."""
-        questions = {
-            TIMER_KEY: {"type": "choice", "question": TIMER_QUESTION, "criteria": TIMER_CRITERIA}
-        }
-        rec = await self.ask(timer_state(text), questions, text_field="instructions")
-        probs = (rec.get("answers") or {}).get(TIMER_KEY) or {}
-        if "error" in rec or not probs:
-            return {"ms": rec.get("ms"), "error": rec.get("error", "no answer")}
-        best = max(probs, key=probs.get)
-        return {"ms": rec["ms"], "best": best, "p": round(probs[best], 4), "probs": probs}
 
     async def ask(self, state: Any, questions: dict[str, Any], text_field: str | None = None) -> dict[str, Any]:
         start = time.monotonic()
