@@ -1,0 +1,30 @@
+# Satellite1 device config for Smart Listening.
+#
+# Compile with ESPHome >= 2026.11.1 (Smart Listening needs the wake-word-audio
+# forwarding that shipped in 2026.11.0). No Wi-Fi/api/ota blocks needed here: the
+# Satellite1 base config already defines them and provisions Wi-Fi via Bluetooth
+# (Improv) on first boot.
+#
+# Both the config and the custom components come from the PR #618 branch
+# (FutureProofHomes/Satellite1-ESPHome#618) so they stay self-consistent — that
+# branch is currently the only known state that compiles Sat1 against 2026.11.
+# Once the PR merges and a release ships, switch the satellite1 pin back to that
+# release tag and delete the two ext_comp_* substitutions.
+#
+# XMOS firmware MUST be pinned to v1.1.0-beta.2: the PR branch defaults to
+# v1.1.0-beta.1, whose audio-pipeline memory crash kills the mic pipeline after
+# a while (wake word stops responding until reboot).
+#
+# Pin the smart_listening ref to a commit SHA (shown) so branch moves don't
+# silently change your firmware.
+
+substitutions:
+  node_name: sat1-smart-listening
+  friendly_name: "Satellite1 Smart Listening"
+  ext_comp_repo_url: https://github.com/romiroprg/Satellite1-ESPHome
+  ext_comp_repo_ref: fix/esphome-2026.11-audio-dacs
+  xmos_fw_version: v1.1.0-beta.2
+
+packages:
+  satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
+  smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@9306942024f893009dc3be5ae500ca0a571a9404
