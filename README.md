@@ -1,22 +1,8 @@
 # Smart Listening for Home Assistant
 
-> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It contains both the ESPHome firmware packages and the Home Assistant integration (vendored from upstream at 0.6.3, with the deliberate changes listed below) so the firmware and the agent can evolve together. This repo adds support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) and makes deliberate changes to the upstream Voice PE firmware package and to the integration (both listed below). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
->
-> **Changes vs upstream `smart-listening.yaml`:**
->
-> - LED phase assignments use the stock `${voice_assist_*_phase_id}` substitution literals instead of raw ints — the stock `control_leds` script compares against those literals, so upstream's raw ints silently match no LED branch
-> - The Smart Listening wake-word branch sets the "waiting" phase so the ring slow-spins as confirmation the device is listening (set unconditionally: VAD starts the run before the wake word is confirmed, so a guarded set is often skipped)
-> - No `on_intent_start` ducking — upstream's 255 dB duck of the announcement stream silences the assistant reply; stock firmware defines no ducking at all
->
-> **Satellite1 support** lives in a separate file, `esphome/smart-listening-sat1.yaml` — a Satellite1 variant of the package that additionally swaps `center_button` for `btn_action`, shims the Voice PE stock internals the lambdas reference (`color_changed`, `group_volume_changed`, an always-off `disable_buttons`; `init_in_progress` already exists on Sat1), and drops the `hey_mycroft` cutoff line (Sat1 ships only `okay_nabu`/`hey_jarvis`).
->
-> **Build requirements:** ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, point the `ext_comp_repo_url`/`ext_comp_repo_ref` substitutions at `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs`. That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`. See [`examples/satellite1.yaml`](examples/satellite1.yaml) and [`examples/satellite1-dashboard.yaml`](examples/satellite1-dashboard.yaml) (dashboard-style device config variant).
->
-> The vendored integration is `custom_components/smart_listening`, vendored from upstream 0.6.3 and **versioned independently** — this fork's releases start at `0.7.0` and follow their own decisions, not upstream's version numbers. Its one behavioral change vs upstream: **the name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
->
-> The rest of this README is upstream's and describes the Voice PE unless noted.
+> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It bundles the ESPHome firmware packages and the Home Assistant integration so the firmware and the agent can evolve together, extends support to the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) alongside the Home Assistant Voice PE, and makes deliberate changes to both parts — all listed under [Changes vs upstream](#changes-vs-upstream). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
 
-A Home Assistant custom integration and Voice PE firmware package that removes the wake word. You talk to your assistant the way you would talk to a person in the room ("Nova, what time is it?"), with no chime and no pause. The Voice PE sends the speech it hears to speech-to-text, and Smart Listening decides which of it was meant for the assistant. Only that speech reaches your conversation agent; the rest is dropped silently.
+A Home Assistant custom integration and firmware package for the **Home Assistant Voice PE** and the **[FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome)** that removes the wake word. You talk to your assistant the way you would talk to a person in the room ("Nova, what time is it?"), with no chime and no pause. The device sends the speech it hears to speech-to-text, and Smart Listening decides which of it was meant for the assistant. Only that speech reaches your conversation agent; the rest is dropped silently.
 
 Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Smart Announcements](https://github.com/mike-nott/smart-announcements).
 
@@ -26,7 +12,7 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Ghost Wake Protection**: TV, radio and conversations that mention the name are judged before anything answers
 - ✅ **Fuzzy Name Matching**: Transcription slips such as "Novva" still count as the name
 - ✅ **Wake Word Hint**: When speech detection clips the start of a sentence, the device's wake word model tells Smart Listening the name was said. It counts only in the first 1.5 s of the speech, so a name the model hears in the middle of TV or a conversation doesn't start a request
-- ✅ **Natural Follow-ups**: The Voice PE listens again straight after each answer, so you can carry on without the name; each follow-up is judged too
+- ✅ **Natural Follow-ups**: The device listens again straight after each answer, so you can carry on without the name; each follow-up is judged too
 - ✅ **Name-Only Calls Stay Silent**: Say just "Nova" and it ignores you exactly like ignored side talk — no greeting, no open microphone (this fork's change; upstream greets "Hi, how can I help?")
 - ✅ **Echo Check**: The assistant's own reply, heard back through the microphone, is ignored, even when someone talks over it: only what they said is judged
 - ✅ **Stop Means Stop**: "Stop.", "Shut up." or "Never mind." in a follow-up ends the conversation with no reply
@@ -34,8 +20,8 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Honest LEDs**: The thinking ring lights only once a request has been accepted, so the device stays dark while it ignores the TV
 - ✅ **Choice of Classifier**: Clef (self-hosted or on Cloudflare), Jev (TypeSafe cloud), any OpenAI-compatible endpoint, or no model at all
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
-- ✅ **Per-Device Off Switch**: Turn Smart Listening off on any Voice PE to get the stock wake word behaviour back
-- ✅ **Voice PE Timers**: "Nova, set a timer for 10 seconds" starts the Voice PE's own timer (LED countdown, ring) in about a tenth of a second, without the conversation agent, and loose wording works too
+- ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
+- ✅ **Satellite Timers**: "Nova, set a timer for 10 seconds" starts the device's own timer (LED countdown, ring) in about a tenth of a second, without the conversation agent, and loose wording works too
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
 - ✅ **Visible Failures**: An agent or classifier that stops answering shows under Settings → Repairs until it recovers
 - ✅ **Decision Log**: Optional log of every decision, with scores, for tuning
@@ -52,7 +38,7 @@ Smart Listening hears the whole sentence before deciding, so it can tell the dif
 
 ## How Smart Listening Works
 
-1. **The Voice PE hears speech.** With the Smart Listening switch on, the device's voice activity detector starts a request whenever someone speaks. No wake word, no chime, no LEDs.
+1. **The device hears speech.** With the Smart Listening switch on, the device's voice activity detector starts a request whenever someone speaks. No wake word, no chime, no LEDs.
 2. **Home Assistant transcribes it** with your speech-to-text engine, as for any Assist request.
 3. **Smart Listening judges the transcript**, in this order:
    - Did the device's wake word model trigger in the first 1.5 s of this speech? Then the name was said, even if the transcript lost it.
@@ -106,9 +92,11 @@ This creates a conversation agent called **Smart Listening - Nova**.
 
 Go to **Settings → Voice assistants → Add assistant**. Pick your speech-to-text and text-to-speech engines as usual, and set the **Conversation agent** to **Smart Listening - Nova**.
 
-If you rename this pipeline later, re-select it on every Voice PE straight away: devices fall back to the preferred pipeline when the name they stored no longer exists.
+If you rename this pipeline later, re-select it on every device straight away: devices fall back to the preferred pipeline when the name they stored no longer exists.
 
 ### 3. Add the firmware package
+
+**Voice PE**
 
 1. Copy [`esphome/smart-listening.yaml`](esphome/smart-listening.yaml) to `/config/esphome/packages/smart-listening.yaml`
 2. In the Device Builder, edit each Voice PE and add the package **after** the stock package:
@@ -123,16 +111,33 @@ If you rename this pipeline later, re-select it on every Voice PE straight away:
 
 The package is written against stock firmware 26.9.0. It replaces some of the stock package's handlers, so check it again before moving to a newer stock version.
 
+**Satellite1**
+
+Build requirements: ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, take both the base config and the custom components from `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs` (the example below is set up that way). That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`.
+
+1. Copy [`esphome/smart-listening-sat1.yaml`](esphome/smart-listening-sat1.yaml) to `/config/esphome/packages/smart-listening-sat1.yaml`
+2. In the Device Builder, edit the Satellite1 and add the package **after** the Satellite1 base package:
+
+   ```yaml
+   packages:
+     satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
+     smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@main
+   ```
+
+3. Install the firmware
+
+[`examples/satellite1.yaml`](examples/satellite1.yaml) is a complete ready-made device config, including the `ext_comp_repo_url`/`ext_comp_repo_ref` and `xmos_fw_version` substitutions and a pinned commit for reproducible builds ([`examples/satellite1-dashboard.yaml`](examples/satellite1-dashboard.yaml) is the dashboard-style variant). Pin the `smart_listening` ref to a release tag or commit SHA rather than `main` so branch moves never silently change your firmware.
+
 ### 4. Turn it on
 
-On each Voice PE's device page:
+On each device's page:
 - Set **Assistant** to the pipeline from step 2
 - If you have a wake word model for the assistant's name, choose it as the **Wake word**: it is used as a hint
 - Turn on the **Smart Listening** switch. It starts off after every firmware install
 
 ## The Firmware Package
 
-The package adds four entities to each Voice PE:
+The package adds four entities to each device:
 
 | Entity | Purpose |
 | --- | --- |
@@ -144,7 +149,7 @@ The package adds four entities to each Voice PE:
 With the switch on:
 - Speech starts a request silently, without the chime or the listening LEDs
 - A wake word no longer starts a request of its own. It still stops a ringing timer or an announcement, and otherwise tells Smart Listening the name was said
-- The wake word models' cutoffs drop to 0.80, since a false trigger now costs nothing: the integration still decides. The package does this for the stock models (Okay Nabu, Hey Jarvis, Hey Mycroft); if you use your own models, edit the `smart_listening_cutoffs` script
+- The wake word models' cutoffs drop to 0.80, since a false trigger now costs nothing: the integration still decides. The package does this for the stock models (Okay Nabu, Hey Jarvis, Hey Mycroft — Satellite1 ships Okay Nabu and Hey Jarvis only); if you use your own models, edit the `smart_listening_cutoffs` script
 - A single press of the centre button during a speech run starts a normal request instead
 - Mute, timers and announcements work as stock
 
@@ -157,15 +162,15 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 | Conversation agent | | The agent that answers accepted requests |
 | Backup conversation agent | None | Answers when the main agent is missing, fails, times out or reports a server error |
 | Agent timeout | 60 s | How long an agent may take to answer before it counts as failed |
-| Handle Voice PE timers | On | Timer commands are handled by Smart Listening on the Voice PE that heard them (see [Timers](#timers)) |
+| Handle Voice PE timers | On | Timer commands are handled by Smart Listening on the device that heard them (see [Timers](#timers)) |
 | Timer threshold | 0.6 | How sure the classifier must be that a request is a timer command |
 | Assistant names | | Names the assistant answers to, comma separated |
 | Classifier | Clef | How speech containing the name is judged |
 | Request threshold | Clef 0.5, Jev 0.7, others 0.8 | How sure the classifier must be that speech containing the name is a request |
 | Request threshold when the wake word was heard | 0.6 | Used instead when the device's wake word model also heard the name |
 | Follow-up threshold | 0.8 | How sure the classifier must be that speech after a reply continues the conversation |
-| Keep listening after every answer | On | The Voice PE listens again straight after each answer; what it hears is judged as a follow-up. Off: only when the agent asks a question |
-| Name pause | 0 ms (off) | When the name is said on its own, the Voice PE ends the utterance after this much silence instead of waiting for Home Assistant's end-of-speech detection. Needs the Smart Listening firmware package with the "Name pause" number; sent to every Voice PE that uses this assistant |
+| Keep listening after every answer | On | The device listens again straight after each answer; what it hears is judged as a follow-up. Off: only when the agent asks a question |
+| Name pause | 0 ms (off) | When the name is said on its own, the device ends the utterance after this much silence instead of waiting for Home Assistant's end-of-speech detection. Needs the Smart Listening firmware package with the "Name pause" number; sent to every device that uses this assistant |
 | Follow-up window | 20 s | How long after a reply speech without the name is checked as a follow-up. 0 turns follow-ups off |
 | Decision log | Off | Writes every decision and its transcript to `config/smart_listening/decisions.jsonl` |
 
@@ -216,13 +221,13 @@ Turn on the decision log while tuning. Each line holds the transcript, the name 
 
 ### Timers
 
-Home Assistant's Voice PE timers (the LED ring countdown and the ring when it ends) only start when Home Assistant's own timer command runs for that Voice PE. LLM agents usually can't do that, so Smart Listening handles timers itself:
+Home Assistant's satellite timers (the LED ring countdown and the ring when it ends) only start when Home Assistant's own timer command runs for that device. LLM agents usually can't do that, so Smart Listening handles timers itself:
 
 1. An accepted request that mentions a time ("timer", "minutes", "how long", "half an hour"...) is put to the classifier as one question: start, cancel, add time, take off time, pause, resume, how long's left, a reminder, or something else. Requests without a time word go straight to the conversation agent, with no extra delay.
-2. If it's a timer command with a score of at least the timer threshold, Smart Listening reads the duration ("10 seconds", "an hour and a half", "ninety seconds") and the timer's name ("the pasta timer"), runs the timer command on the Voice PE that heard it, and replies ("Timer set for 10 seconds.").
+2. If it's a timer command with a score of at least the timer threshold, Smart Listening reads the duration ("10 seconds", "an hour and a half", "ninety seconds") and the timer's name ("the pasta timer"), runs the timer command on the device that heard it, and replies ("Timer set for 10 seconds.").
 3. Anything else goes to the conversation agent as usual: reminders with a message ("remind me in 15 minutes to take the washing out"), questions that only mention a time, low scores, or a duration it can't read.
 
-Loose wording works: "time the eggs, 6 minutes", "count down three minutes", "give the timer another two minutes", "how long until the pasta's done?". Named timers, "cancel all the timers", and pressing the Voice PE's button and asking all work too. To stop a ringing timer, say the assistant's name or press the button, as usual.
+Loose wording works: "time the eggs, 6 minutes", "count down three minutes", "give the timer another two minutes", "how long until the pasta's done?". Named timers, "cancel all the timers", and pressing the device's button and asking all work too. To stop a ringing timer, say the assistant's name or press the button, as usual.
 
 Measured on 60 labelled requests (40 timer commands, 5 reminders, 15 that only mention a time):
 
@@ -248,7 +253,7 @@ The decision log records which agent answered (`answered_by`) and why the others
 
 ### Late replies (for agents)
 
-Some agents answer at once ("On it.") and send the result later. Send that later answer through the `smart_listening.reply` action instead of an announcement, so it plays where the room's replies play: from the Voice PE, or from the room speaker set in **Room speaker script**. Afterwards the Voice PE listens, and what it hears is judged as a follow-up.
+Some agents answer at once ("On it.") and send the result later. Send that later answer through the `smart_listening.reply` action instead of an announcement, so it plays where the room's replies play: from the device, or from the room speaker set in **Room speaker script**. Afterwards the device listens, and what it hears is judged as a follow-up.
 
 ```yaml
 action: smart_listening.reply
@@ -257,17 +262,17 @@ data:
   message: "Your Spirit Energy quote arrived this morning."
 ```
 
-- **`area`** picks the Voice PE in that room that uses Smart Listening. **`satellite`** picks one directly. With neither, the reply goes to the Voice PE that most recently sent a request (within 30 minutes).
+- **`area`** picks the satellite in that room that uses Smart Listening. **`satellite`** picks one directly. With neither, the reply goes to the device that most recently sent a request (within 30 minutes).
 - **`listen: false`** plays the reply without listening afterwards.
-- If no Voice PE matches, the action fails, so the agent can fall back to an announcement.
-- If a reply is still playing on the Voice PE, the late reply waits for it to finish (up to 30 seconds).
+- If no device matches, the action fails, so the agent can fall back to an announcement.
+- If a reply is still playing on the device, the late reply waits for it to finish (up to 30 seconds).
 
 Keep announcements (Smart Announcements, doorbells, automations) for anything that isn't a reply to someone who just spoke.
 
 ## Privacy
 
-Smart Listening changes what your Voice PEs send off the device:
-- **Every unmuted Voice PE transcribes all the speech it hears**, not just requests. Transcripts come from your speech-to-text engine: use a local one if that matters to you, and mute devices in rooms where you do not want this
+Smart Listening changes what your devices send off the device:
+- **Every unmuted device transcribes all the speech it hears**, not just requests. Transcripts come from your speech-to-text engine: use a local one if that matters to you, and mute devices in rooms where you do not want this
 - **Transcripts that contain the name**, and speech shortly after a reply, go to the classifier. With self-hosted Clef or a local model they stay on your network; with Clef on Cloudflare, Jev or a cloud endpoint they do not
 - **Ignored speech is not stored** in Home Assistant: no reply and no chat history
 - **The decision log stores transcripts** of everything judged. It is off by default; delete `config/smart_listening/decisions.jsonl` when you have finished tuning
@@ -296,6 +301,20 @@ They should not be: button requests pass straight through. If they are judged, t
 
 ### Turning it off
 Switch **Smart Listening** off on a device for the stock wake word behaviour. To remove it entirely, remove the package from the device YAML, reinstall the firmware, and set the device's assistant back to your usual pipeline.
+
+## Changes vs upstream
+
+This fork is not a plain mirror. Everything below is this repo's own work on top of upstream 0.6.3.
+
+**Voice PE firmware package (`esphome/smart-listening.yaml`):**
+
+- LED phase assignments use the stock `${voice_assist_*_phase_id}` substitution literals instead of raw ints — the stock `control_leds` script compares against those literals, so upstream's raw ints silently match no LED branch
+- The Smart Listening wake-word branch sets the "waiting" phase so the ring slow-spins as confirmation the device is listening (set unconditionally: VAD starts the run before the wake word is confirmed, so a guarded set is often skipped)
+- No `on_intent_start` ducking — upstream's 255 dB duck of the announcement stream silences the assistant reply; stock firmware defines no ducking at all
+
+**Satellite1 support (`esphome/smart-listening-sat1.yaml`):** a Satellite1 variant of the package that swaps `center_button` for `btn_action`, shims the Voice PE stock internals the lambdas reference (`color_changed`, `group_volume_changed`, an always-off `disable_buttons`; `init_in_progress` already exists on Sat1), and drops the `hey_mycroft` cutoff line (Sat1 ships only `okay_nabu`/`hey_jarvis`).
+
+**Vendored integration (`custom_components/smart_listening`):** vendored from upstream 0.6.3 and **versioned independently** — this fork's releases start at `0.7.0` and follow their own decisions, not upstream's version numbers. Its one behavioral change vs upstream: **the name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
 
 ## Development
 
