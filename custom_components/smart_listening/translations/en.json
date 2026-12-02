@@ -63,8 +63,6 @@
           "keep_listening": "Keep listening after every answer",
           "name_pause": "Name pause",
           "reply_script": "Room speaker script",
-          "handle_timers": "Handle Voice PE timers",
-          "timer_threshold": "Timer threshold",
           "decision_log": "Decision log",
           "cloudflare_account_id": "Cloudflare account ID"
         },
@@ -79,8 +77,6 @@
           "keep_listening": "The Voice PE listens again straight after each answer, so you can carry on without the name. What it hears is judged as a follow-up; side talk is dropped. Off: it only keeps listening when the agent asks a question.",
           "name_pause": "When the name is said on its own (\"Lorelai...\"), the Voice PE ends the utterance after this much silence instead of waiting for Home Assistant to decide you have stopped speaking. Needs the Smart Listening firmware with \"Name pause\"; set on each Voice PE that uses this assistant. 0 turns it off.",
           "reply_script": "Optional. If your Voice PEs send replies to a room speaker through a script, choose it here so replies play there too. It is called with url and satellite (the Voice PE's ESPHome name).",
-          "handle_timers": "Start, cancel, change and check timers on the Voice PE that heard the request, without the conversation agent. Needs a classifier. English only.",
-          "timer_threshold": "How sure the classifier must be that a request is a timer command. Below this, or for reminders, the request goes to the conversation agent.",
           "decision_log": "Write every decision and its transcript to smart_listening/decisions.jsonl in the config folder. This records what people in the home say.",
           "cloudflare_account_id": "Only for Clef on Cloudflare."
         }

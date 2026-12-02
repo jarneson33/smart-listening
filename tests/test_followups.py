@@ -37,7 +37,6 @@ class Room:
         a._show_thinking = lambda d: None
         a._wake_hint = lambda d: None
         a._satellite = lambda d: SAT
-        a._handle_timers = False
         self.speech_run = True
         a._is_speech_run = lambda d: self.speech_run
         self.ask_back = ask_back

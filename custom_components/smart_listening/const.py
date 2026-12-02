@@ -10,10 +10,6 @@ CONF_TARGET_AGENT = "target_agent"
 CONF_BACKUP_AGENT = "backup_agent"
 # Seconds an agent may take before it counts as failed.
 CONF_AGENT_TIMEOUT = "agent_timeout"
-# Voice PE timers handled by Smart Listening itself (see timers.py), and the classifier
-# score a timer action needs.
-CONF_TIMERS = "handle_timers"
-CONF_TIMER_THRESHOLD = "timer_threshold"
 # Keep the microphone open after every answer (judged as a possible follow-up), not only
 # when the agent asks to.
 CONF_KEEP_LISTENING = "keep_listening"
@@ -78,14 +74,11 @@ CLASSIFIER_DEFAULTS = {
 DEFAULTS = {
     CONF_BACKUP_AGENT: "",
     CONF_AGENT_TIMEOUT: 60,
-    CONF_TIMERS: True,
     CONF_KEEP_LISTENING: True,
     # Silence (ms) after the name before the Voice PE ends the utterance, sent to each
     # Voice PE's "Name pause" number. 0 = off: Home Assistant's end-of-speech detection decides.
     CONF_NAME_PAUSE: 0,
     CONF_REPLY_SCRIPT: "",
-    # Measured on Clef: no wrong timer actions at 0.6 (2026-11-05, 60 requests).
-    CONF_TIMER_THRESHOLD: 0.6,
     CONF_CLASSIFIER: CLASSIFIER_NAME_ONLY,
     CONF_CLASSIFIER_URL: "",
     CONF_CLASSIFIER_MODEL: "",
