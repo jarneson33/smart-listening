@@ -272,15 +272,9 @@ voice_assistant:
                 priority: true
                 sound_file: "error_cloud_expired"
 
-  on_intent_start:
-    # Upstream uses 255 (full mute of the announcement stream), which silences the
-    # speaker during the assistant reply. 0 keeps audio audible through the
-    # response — Smart Listening keeps the mic hot anyway.
-    - mixer_speaker.apply_ducking:
-        id: announcement_mixing_input
-        decibel_reduction: 0
-
   # Stock on_end, with the speech run flag cleared once nothing is running.
+  # (No on_intent_start here: stock defines none, and upstream's 255 dB duck of the
+  # announcement stream only silenced the reply — the stream needs no ducking.)
   on_end:
     then:
       - wait_until:
@@ -307,6 +301,3 @@ voice_assistant:
             - delay: 1s
       - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
       - script.execute: control_leds
-      - mixer_speaker.apply_ducking:
-          id: announcement_mixing_input
-          decibel_reduction: 0
