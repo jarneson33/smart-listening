@@ -168,7 +168,7 @@ button:
               - lambda: return id(listening_run);
               - voice_assistant.is_running
           then:
-            - lambda: id(voice_assistant_phase) = 4;
+            - lambda: id(voice_assistant_phase) = ${voice_assist_thinking_phase_id};
             - script.execute: control_leds
 
 text_sensor:
@@ -248,18 +248,23 @@ micro_wake_word:
                                           - binary_sensor.template.publish:
                                               id: smart_listening_run
                                               state: true
+                                          # Immediate feedback: slow-spin "waiting" LEDs while HA
+                                          # judges the run (on_listening stays quiet during runs).
+                                          - lambda: id(voice_assistant_phase) = ${voice_assist_waiting_for_command_phase_id};
+                                          - script.execute: control_leds
                                           - voice_assistant.start:
 
 voice_assistant:
-  # LED phases (stock substitutions): 1 idle, 2 waiting, 3 listening, 4 thinking, 11 error.
-  # Speech runs leave the LEDs alone.
+  # LED phases use the Sat1 base's ${voice_assist_*_phase_id} substitutions — the base
+  # compares against those literals, so raw ints here would silently match no LED branch.
+  # Speech runs leave the LEDs alone except the wake-word branch, which shows "waiting".
   on_listening:
     then:
       - if:
           condition:
             lambda: return !id(listening_run);
           then:
-            - lambda: id(voice_assistant_phase) = 2;
+            - lambda: id(voice_assistant_phase) = ${voice_assist_waiting_for_command_phase_id};
             - script.execute: control_leds
   on_stt_vad_start:
     then:
@@ -267,7 +272,7 @@ voice_assistant:
           condition:
             lambda: return !id(listening_run);
           then:
-            - lambda: id(voice_assistant_phase) = 3;
+            - lambda: id(voice_assistant_phase) = ${voice_assist_listening_for_command_phase_id};
             - script.execute: control_leds
   on_stt_vad_end:
     then:
@@ -275,7 +280,7 @@ voice_assistant:
           condition:
             lambda: return !id(listening_run);
           then:
-            - lambda: id(voice_assistant_phase) = 4;
+            - lambda: id(voice_assistant_phase) = ${voice_assist_thinking_phase_id};
             - script.execute: control_leds
   on_error:
     then:
@@ -287,7 +292,7 @@ voice_assistant:
               - lambda: return code != "duplicate_wake_up_detected";
               - lambda: return code != "stt-no-text-recognized";
           then:
-            - lambda: id(voice_assistant_phase) = 11;
+            - lambda: id(voice_assistant_phase) = ${voice_assist_error_phase_id};
             - script.execute: control_leds
       - if:
           condition:
@@ -328,10 +333,10 @@ voice_assistant:
           duration: 1.0s
       - if:
           condition:
-            lambda: return id(voice_assistant_phase) == 11;
+            lambda: return id(voice_assistant_phase) == ${voice_assist_error_phase_id};
           then:
             - delay: 1s
-      - lambda: id(voice_assistant_phase) = 1;
+      - lambda: id(voice_assistant_phase) = ${voice_assist_idle_phase_id};
       - script.execute: control_leds
       - mixer_speaker.apply_ducking:
           id: announcement_mixing_input
