@@ -86,9 +86,10 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          # hassil deliberately not listed: Home Assistant pins the matching
-          # version itself, and an unpinned top-level hassil can outrun it
-          python -m pip install homeassistant gazetteer-matcher pytest pytest-asyncio
+          # Python 3.14 pins the pairing: current Home Assistant + current
+          # hassil resolve together (older Pythons silently grab an old HA
+          # that the modern hassil cannot import)
+          python -m pip install homeassistant hassil gazetteer-matcher pytest pytest-asyncio
 
       - name: Run tests
         run: python -m pytest tests -q
