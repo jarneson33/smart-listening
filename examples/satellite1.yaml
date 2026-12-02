@@ -27,4 +27,4 @@ substitutions:
 
 packages:
   satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
-  smart_listening: github://jarneson33/smart-listening-firmware/esphome/smart-listening-sat1.yaml@9306942024f893009dc3be5ae500ca0a571a9404
+  smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@9306942024f893009dc3be5ae500ca0a571a9404

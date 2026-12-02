@@ -6,7 +6,7 @@
 #
 #   packages:
 #     satellite1: github://FutureProofHomes/Satellite1-ESPHome/config/satellite1.yaml@<ref>
-#     smart_listening: github://jarneson33/smart-listening-firmware/esphome/smart-listening-sat1.yaml@<ref>
+#     smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@<ref>
 #
 # Requires ESPHome >= 2026.11.0 (Smart Listening needs the wake-word-audio forwarding
 # that landed in 2026.11). The Satellite1 firmware itself only compiles against 2026.11

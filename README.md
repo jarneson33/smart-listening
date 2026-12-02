@@ -1,6 +1,6 @@
 # Smart Listening for Home Assistant
 
-> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It contains **only the ESPHome firmware packages** — the Home Assistant integration (the Smart Listening agent and its classifier) is developed upstream and installed from there via HACS. This repo adds support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) and makes several deliberate changes to the upstream Voice PE firmware package (listed below). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
+> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It contains both the ESPHome firmware packages and the Home Assistant integration (vendored from upstream at 0.6.3, with the deliberate changes listed below) so the firmware and the agent can evolve together. This repo adds support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) and makes deliberate changes to the upstream Voice PE firmware package and to the integration (both listed below). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
 >
 > **Changes vs upstream `smart-listening.yaml`:**
 >
@@ -11,6 +11,8 @@
 > **Satellite1 support** lives in a separate file, `esphome/smart-listening-sat1.yaml` — a Satellite1 variant of the package that additionally swaps `center_button` for `btn_action`, shims the Voice PE stock internals the lambdas reference (`color_changed`, `group_volume_changed`, an always-off `disable_buttons`; `init_in_progress` already exists on Sat1), and drops the `hey_mycroft` cutoff line (Sat1 ships only `okay_nabu`/`hey_jarvis`).
 >
 > **Build requirements:** ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, point the `ext_comp_repo_url`/`ext_comp_repo_ref` substitutions at `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs`. That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`. See [`examples/satellite1.yaml`](examples/satellite1.yaml) and [`examples/satellite1-dashboard.yaml`](examples/satellite1-dashboard.yaml) (dashboard-style device config variant).
+>
+> The vendored integration is `custom_components/smart_listening`, vendored from upstream 0.6.3 and **versioned independently** — this fork's releases start at `0.7.0` and follow their own decisions, not upstream's version numbers. Its one behavioral change vs upstream: **the name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
 >
 > The rest of this README is upstream's and describes the Voice PE unless noted.
 
@@ -25,7 +27,7 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Fuzzy Name Matching**: Transcription slips such as "Novva" still count as the name
 - ✅ **Wake Word Hint**: When speech detection clips the start of a sentence, the device's wake word model tells Smart Listening the name was said. It counts only in the first 1.5 s of the speech, so a name the model hears in the middle of TV or a conversation doesn't start a request
 - ✅ **Natural Follow-ups**: The Voice PE listens again straight after each answer, so you can carry on without the name; each follow-up is judged too
-- ✅ **Classic Wake Word Too**: Say just "Nova" and pause: it answers "Hi, how can I help?" from the same speaker as its replies, and listens
+- ✅ **Name-Only Calls Stay Silent**: Say just "Nova" and it ignores you exactly like ignored side talk — no greeting, no open microphone (this fork's change; upstream greets "Hi, how can I help?")
 - ✅ **Echo Check**: The assistant's own reply, heard back through the microphone, is ignored, even when someone talks over it: only what they said is judged
 - ✅ **Stop Means Stop**: "Stop.", "Shut up." or "Never mind." in a follow-up ends the conversation with no reply
 - ✅ **Short Commands Always Work**: "Nova, stop", "Nova, louder" and similar are answered without a model call
@@ -75,20 +77,18 @@ Requests that do not come from speech detection (the centre button, or a wake wo
 
 ## Installation
 
-### Option A: HACS (Recommended)
+### Option A: HACS
 
-Smart Listening is in the HACS default repositories.
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jarneson33&repository=smart-listening&category=integration)
 
-1. In Home Assistant, open **HACS** and search for **Smart Listening**
-2. Open it and select **Download**
+1. The first time only: add this repository as a HACS custom repository (the link above pre-fills it; type **Integration**)
+2. Search for **Smart Listening** in HACS, open it and select **Download**
 3. Restart Home Assistant
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=mike-nott&repository=smart-listening&category=integration)
-
-If Smart Listening does not show up in the search, add it as a custom repository instead: in HACS, open the **⋮** menu → **Custom repositories**, enter `https://github.com/mike-nott/smart-listening` with the type **Integration**, then download it as above.
+Later versions arrive as normal HACS updates — each GitHub release (tagged from the integration version) ships a ready-made `smart_listening.zip`.
 
 ### Option B: Manual
-1. Copy `custom_components/smart_listening` from the [upstream repository](https://github.com/mike-nott/smart-listening) into your Home Assistant `config/custom_components/` folder
+1. Download `smart_listening.zip` from the latest [GitHub release](https://github.com/jarneson33/smart-listening/releases) and unzip into your Home Assistant `config/` folder (or copy `custom_components/smart_listening` from this repository)
 2. Restart Home Assistant
 
 ## Setup
@@ -165,7 +165,7 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 | Request threshold when the wake word was heard | 0.6 | Used instead when the device's wake word model also heard the name |
 | Follow-up threshold | 0.8 | How sure the classifier must be that speech after a reply continues the conversation |
 | Keep listening after every answer | On | The Voice PE listens again straight after each answer; what it hears is judged as a follow-up. Off: only when the agent asks a question |
-| Name pause | 0 ms (off) | When the name is said on its own, the Voice PE greets after this much silence instead of waiting for Home Assistant's end-of-speech detection. Needs the Smart Listening firmware package with the "Name pause" number; sent to every Voice PE that uses this assistant |
+| Name pause | 0 ms (off) | When the name is said on its own, the Voice PE ends the utterance after this much silence instead of waiting for Home Assistant's end-of-speech detection. Needs the Smart Listening firmware package with the "Name pause" number; sent to every Voice PE that uses this assistant |
 | Follow-up window | 20 s | How long after a reply speech without the name is checked as a follow-up. 0 turns follow-ups off |
 | Decision log | Off | Writes every decision and its transcript to `config/smart_listening/decisions.jsonl` |
 
@@ -299,7 +299,17 @@ Switch **Smart Listening** off on a device for the stock wake word behaviour. To
 
 ## Development
 
-This repo holds ESPHome firmware packages only. When upstream's `esphome/smart-listening.yaml` changes, diff it against the previous upstream version and carry the changes into both `esphome/smart-listening.yaml` and `esphome/smart-listening-sat1.yaml` (the sat1 file's header lists its own device-specific deltas). The integration's Python tests live upstream.
+The repo holds the ESPHome firmware packages and the vendored integration.
+
+When upstream's `esphome/smart-listening.yaml` changes, diff it against the previous upstream version and carry the changes into both `esphome/smart-listening.yaml` and `esphome/smart-listening-sat1.yaml` (the sat1 file's header lists its own device-specific deltas). Do the same for `custom_components/smart_listening` when pulling upstream integration changes, keeping the fork change listed at the top of this README.
+
+Tests use Home Assistant's own helpers:
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install homeassistant hassil gazetteer-matcher pytest pytest-asyncio
+pytest tests
+```
 
 ## License
 
@@ -307,6 +317,6 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ## Support
 
-- **Issues (firmware packages, Satellite1 support)**: [GitHub Issues](https://github.com/jarneson33/smart-listening-firmware/issues)
-- **Issues (the Home Assistant integration)**: [upstream GitHub Issues](https://github.com/mike-nott/smart-listening/issues)
+- **Issues (firmware packages, Satellite1 support, the vendored integration)**: [GitHub Issues](https://github.com/jarneson33/smart-listening/issues)
+- **Upstream project**: [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) — its issue tracker is for the original project, not this fork's changes
 - **Home Assistant Community**: [Community Forum](https://community.home-assistant.io/)

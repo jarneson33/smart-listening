@@ -34,7 +34,7 @@ packages:
         ext_comp_repo_ref: *repo_ref
 
   smart_listening:
-    url: https://github.com/jarneson33/smart-listening-firmware
+    url: https://github.com/jarneson33/smart-listening
     ref: 9306942024f893009dc3be5ae500ca0a571a9404
     files:
     - esphome/smart-listening-sat1.yaml
