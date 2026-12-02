@@ -96,6 +96,8 @@ If you rename this pipeline later, re-select it on every device straight away: d
 
 ### 3. Add the firmware package
 
+Build requirement: ESPHome ≥ 2026.11.0 — Smart Listening needs the wake-word-audio forwarding added in 2026.11.
+
 **Voice PE**
 
 1. Copy [`esphome/smart-listening.yaml`](esphome/smart-listening.yaml) to `/config/esphome/packages/smart-listening.yaml`
@@ -113,7 +115,7 @@ The package is written against stock firmware 26.9.0. It replaces some of the st
 
 **Satellite1**
 
-Build requirements: ESPHome ≥ 2026.11.0 (Smart Listening needs the wake-word-audio forwarding added in 2026.11). The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, take both the base config and the custom components from `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs` (the example below is set up that way). That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`.
+The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, take both the base config and the custom components from `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs` (the example below is set up that way). That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`.
 
 1. Copy [`esphome/smart-listening-sat1.yaml`](esphome/smart-listening-sat1.yaml) to `/config/esphome/packages/smart-listening-sat1.yaml`
 2. In the Device Builder, edit the Satellite1 and add the package **after** the Satellite1 base package:
