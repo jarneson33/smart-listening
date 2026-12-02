@@ -238,6 +238,14 @@ micro_wake_word:
                                           - not: voice_assistant.is_running
                                           - lambda: return !id(init_in_progress);
                                   then:
+                                    # Wake word means the speech is for the assistant: duck
+                                    # media now so the command carries over music; on_end
+                                    # restores. (VAD runs that never hear a wake word and get
+                                    # rejected by HA leave media untouched.)
+                                    - mixer_speaker.apply_ducking:
+                                        id: media_mixing_input
+                                        decibel_reduction: 20
+                                        duration: 0.25s
                                     - text_sensor.template.publish:
                                         id: smart_listening_wake_word
                                         state: !lambda return wake_word;
