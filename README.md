@@ -307,7 +307,7 @@ Tests use Home Assistant's own helpers:
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install homeassistant hassil gazetteer-matcher pytest pytest-asyncio
+pip install homeassistant gazetteer-matcher pytest pytest-asyncio
 pytest tests
 ```
 
