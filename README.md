@@ -79,12 +79,16 @@ Requests that do not come from speech detection (the centre button, or a wake wo
 
 ### Option A: HACS
 
-1. In HACS, open the **⋮** menu → **Custom repositories**, enter `https://github.com/jarneson33/smart-listening-firmware` with the type **Integration**
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jarneson33&repository=smart-listening-firmware&category=integration)
+
+1. The first time only: add this repository as a HACS custom repository (the link above pre-fills it; type **Integration**)
 2. Search for **Smart Listening** in HACS, open it and select **Download**
 3. Restart Home Assistant
 
+Later versions arrive as normal HACS updates — each GitHub release (tagged from the integration version) ships a ready-made `smart_listening.zip`.
+
 ### Option B: Manual
-1. Copy `custom_components/smart_listening` from this repository into your Home Assistant `config/custom_components/` folder
+1. Download `smart_listening.zip` from the latest [GitHub release](https://github.com/jarneson33/smart-listening-firmware/releases) and unzip into your Home Assistant `config/` folder (or copy `custom_components/smart_listening` from this repository)
 2. Restart Home Assistant
 
 ## Setup
