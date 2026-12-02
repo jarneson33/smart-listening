@@ -235,6 +235,18 @@ voice_assistant:
           then:
             - lambda: id(voice_assistant_phase) = ${voice_assist_waiting_for_command_phase_id};
             - script.execute: control_leds
+      - if:
+          condition:
+            and:
+              - lambda: return id(listening_run);
+              - lambda: return id(voice_assistant_phase) == ${voice_assist_replying_phase_id};
+          then:
+            # The assistant asked a follow-up: same run, but it now waits for the
+            # user's answer. Show listening instead of staying on "responding".
+            # Only reachable after a reply — the first listen of a run never has
+            # the replying phase, so ambient runs stay dark.
+            - lambda: id(voice_assistant_phase) = ${voice_assist_listening_for_command_phase_id};
+            - script.execute: control_leds
   on_stt_vad_start:
     then:
       - if:
