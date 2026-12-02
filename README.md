@@ -79,7 +79,7 @@ Requests that do not come from speech detection (the centre button, or a wake wo
 
 ### Option A: HACS
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jarneson33&repository=smart-listening-firmware&category=integration)
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jarneson33&repository=smart-listening&category=integration)
 
 1. The first time only: add this repository as a HACS custom repository (the link above pre-fills it; type **Integration**)
 2. Search for **Smart Listening** in HACS, open it and select **Download**
@@ -88,7 +88,7 @@ Requests that do not come from speech detection (the centre button, or a wake wo
 Later versions arrive as normal HACS updates — each GitHub release (tagged from the integration version) ships a ready-made `smart_listening.zip`.
 
 ### Option B: Manual
-1. Download `smart_listening.zip` from the latest [GitHub release](https://github.com/jarneson33/smart-listening-firmware/releases) and unzip into your Home Assistant `config/` folder (or copy `custom_components/smart_listening` from this repository)
+1. Download `smart_listening.zip` from the latest [GitHub release](https://github.com/jarneson33/smart-listening/releases) and unzip into your Home Assistant `config/` folder (or copy `custom_components/smart_listening` from this repository)
 2. Restart Home Assistant
 
 ## Setup
@@ -317,6 +317,6 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ## Support
 
-- **Issues (firmware packages, Satellite1 support, the vendored integration)**: [GitHub Issues](https://github.com/jarneson33/smart-listening-firmware/issues)
+- **Issues (firmware packages, Satellite1 support, the vendored integration)**: [GitHub Issues](https://github.com/jarneson33/smart-listening/issues)
 - **Upstream project**: [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) — its issue tracker is for the original project, not this fork's changes
 - **Home Assistant Community**: [Community Forum](https://community.home-assistant.io/)

@@ -14,10 +14,10 @@
     "intent",
     "tts"
   ],
-  "documentation": "https://github.com/jarneson33/smart-listening-firmware",
+  "documentation": "https://github.com/jarneson33/smart-listening",
   "integration_type": "service",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/jarneson33/smart-listening-firmware/issues",
+  "issue_tracker": "https://github.com/jarneson33/smart-listening/issues",
   "requirements": [],
   "version": "0.7.0"
 }
