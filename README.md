@@ -1,6 +1,6 @@
 # Smart Listening for Home Assistant
 
-> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It adds support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) and makes several deliberate changes to the upstream Voice PE package (listed below). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
+> **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It contains **only the ESPHome firmware packages** — the Home Assistant integration (the Smart Listening agent and its classifier) is developed upstream and installed from there via HACS. This repo adds support for the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) and makes several deliberate changes to the upstream Voice PE firmware package (listed below). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
 >
 > **Changes vs upstream `smart-listening.yaml`:**
 >
@@ -68,7 +68,7 @@ Requests that do not come from speech detection (the centre button, or a wake wo
 ## Requirements
 
 - Home Assistant 2025.8 or newer
-- A Home Assistant Voice PE with its firmware built from YAML in the ESPHome Device Builder add-on (an adopted device)
+- A Home Assistant Voice PE or [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) with its firmware built from YAML in the ESPHome Device Builder add-on (an adopted device)
 - A speech-to-text engine (local Whisper or Speech-to-Phrase, Home Assistant Cloud, etc.). Every unmuted device sends all the speech it hears, so a local engine needs headroom
 - A conversation agent to answer requests (MCP Assist, OpenAI, Ollama, the built-in Assist agent, etc.)
 - Optional: a classifier (see [Classifiers](#classifiers))
@@ -88,7 +88,7 @@ Smart Listening is in the HACS default repositories.
 If Smart Listening does not show up in the search, add it as a custom repository instead: in HACS, open the **⋮** menu → **Custom repositories**, enter `https://github.com/mike-nott/smart-listening` with the type **Integration**, then download it as above.
 
 ### Option B: Manual
-1. Copy `custom_components/smart_listening` into your Home Assistant `config/custom_components/` folder
+1. Copy `custom_components/smart_listening` from the [upstream repository](https://github.com/mike-nott/smart-listening) into your Home Assistant `config/custom_components/` folder
 2. Restart Home Assistant
 
 ## Setup
@@ -299,13 +299,7 @@ Switch **Smart Listening** off on a device for the stock wake word behaviour. To
 
 ## Development
 
-Tests use Home Assistant's own helpers:
-
-```bash
-python -m venv .venv && . .venv/bin/activate
-pip install homeassistant hassil gazetteer-matcher pytest pytest-asyncio
-pytest tests
-```
+This repo holds ESPHome firmware packages only. When upstream's `esphome/smart-listening.yaml` changes, diff it against the previous upstream version and carry the changes into both `esphome/smart-listening.yaml` and `esphome/smart-listening-sat1.yaml` (the sat1 file's header lists its own device-specific deltas). The integration's Python tests live upstream.
 
 ## License
 
@@ -313,5 +307,6 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 ## Support
 
-- **Issues**: [GitHub Issues](https://github.com/mike-nott/smart-listening/issues)
+- **Issues (firmware packages, Satellite1 support)**: [GitHub Issues](https://github.com/jarneson33/smart-listening-firmware/issues)
+- **Issues (the Home Assistant integration)**: [upstream GitHub Issues](https://github.com/mike-nott/smart-listening/issues)
 - **Home Assistant Community**: [Community Forum](https://community.home-assistant.io/)
