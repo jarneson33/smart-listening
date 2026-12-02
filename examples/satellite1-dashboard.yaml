@@ -11,6 +11,13 @@
 # Requires the ESPHome Device Builder at >= 2026.11.1. Once Satellite1-ESPHome#618
 # merges and releases, revert url/ref to the official repo + release tag and
 # delete nothing else — the anchors keep working.
+#
+# XMOS firmware MUST be pinned to v1.1.0-beta.2 (substitutions below): the PR
+# branch defaults to v1.1.0-beta.1, whose audio-pipeline memory crash kills the
+# mic pipeline after a while (wake word stops responding until reboot).
+
+substitutions:
+  xmos_fw_version: v1.1.0-beta.2
 
 packages:
   FutureProofHomes.Satellite1:
@@ -28,6 +35,6 @@ packages:
 
   smart_listening:
     url: https://github.com/jarneson33/smart-listening
-    ref: c062d9194c7514975a8d227591b8f95844f404ff
+    ref: d9fe7cdc56dd4d39afcaefd53016441d519819cb
     files:
     - esphome/smart-listening-sat1.yaml
