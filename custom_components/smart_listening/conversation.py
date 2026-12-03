@@ -213,6 +213,7 @@ def _spoken(user_input: conversation.ConversationInput, speech: str) -> conversa
 
 
 _LEADING_FILLER = re.compile(r"^(?:hey|hi|ok|okay|oh|um|uh)\b[\s,.!]*", re.IGNORECASE)
+_LEADING_FILLER_WORDS = {"hey", "hi", "ok", "okay", "oh", "um", "uh"}
 
 
 def _strip_name(text: str, names: tuple[str, ...]) -> str:
@@ -237,6 +238,26 @@ def _strip_name(text: str, names: tuple[str, ...]) -> str:
     out = re.sub(r"\s*,\s*([.!?])", r"\1", out)
     out = re.sub(r"\s+", " ", out).strip(" ,")
     return out
+
+
+def strip_addressed_name(text: str, names: tuple[str, ...]) -> str:
+    """The request without a name that opens it: "hey jarvis, play X" -> "play X".
+
+    Strips only when the fuzzy-matched name starts the request (or follows a single
+    filler such as "hey") and words remain after it, so a request about something
+    named like the assistant ("play Jarvis") is passed through untouched.
+    """
+    score, _, pos, rest = _name_match(text, names)
+    if score < NAME_THRESHOLD or pos < 0 or pos > 1:
+        return text
+    if pos == 1:
+        first = re.findall(r"[a-z]+", text.lower())
+        if not first or first[0] not in _LEADING_FILLER_WORDS:
+            return text
+    if not rest.strip(" .,!?"):
+        return text
+    stripped = _strip_name(text, names)
+    return stripped if stripped.strip(" .,!?") else text
 
 
 def _unavailable(user_input: conversation.ConversationInput, name: str) -> conversation.ConversationResult:
@@ -844,6 +865,13 @@ class SmartListeningAgent(conversation.ConversationEntity):
             # The speaker heard back was taken out: pass on only what the person said.
             user_input = copy.copy(user_input)
             user_input.text = rec["request"]
+        # The name opened the request ("hey jarvis, play X"): the target agent and any
+        # automations matching on the request should see the command, not the address.
+        stripped = strip_addressed_name(user_input.text, self._names)
+        if stripped != user_input.text:
+            user_input = copy.copy(user_input)
+            user_input.text = stripped
+            rec["name_stripped"] = stripped
         self._show_thinking(user_input.device_id)
         start = time.monotonic()
         result, info = await self._forward(user_input)

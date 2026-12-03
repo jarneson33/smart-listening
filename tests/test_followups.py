@@ -88,7 +88,7 @@ async def test_open_mic_side_talk_is_dropped(monkeypatch):
     room.agent._run_after_reply[SAT] = True
     result, rec = await room.say("Yeah.")
     assert rec["kind"] == "open_mic" and not rec["answer"]
-    assert result.response.speech["plain"]["speech"] == "" and room.forwarded == ["Nova, what time is it?"]
+    assert result.response.speech["plain"]["speech"] == "" and room.forwarded == ["what time is it?"]
 
 
 @pytest.mark.asyncio

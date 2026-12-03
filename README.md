@@ -14,6 +14,7 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Wake Word Hint**: When speech detection clips the start of a sentence, the device's wake word model tells Smart Listening the name was said. It counts only in the first 1.5 s of the speech, so a name the model hears in the middle of TV or a conversation doesn't start a request
 - ✅ **Natural Follow-ups**: The device listens again straight after each answer, so you can carry on without the name; each follow-up is judged too
 - ✅ **Name-Only Calls Stay Silent**: Say just "Nova" and it ignores you exactly like ignored side talk — no greeting, no open microphone (this fork's change; upstream greets "Hi, how can I help?")
+- ✅ **Commands Arrive Clean**: When your name opens the request, the assistant receives "turn on the lights" instead of "hey Nova turn on the lights", so automations can match the command itself (this fork's change)
 - ✅ **Echo Check**: The assistant's own reply, heard back through the microphone, is ignored, even when someone talks over it: only what they said is judged
 - ✅ **Stop Means Stop**: "Stop.", "Shut up." or "Never mind." in a follow-up ends the conversation with no reply
 - ✅ **Short Commands Always Work**: "Nova, stop", "Nova, louder" and similar are answered without a model call
@@ -218,7 +219,10 @@ This fork is not a plain mirror. Everything below is this repo's own work on top
 
 **No custom timer handling:** upstream intercepts timer requests and runs them through the classifier itself (the `Handle Voice PE timers` option). This fork removes that path entirely: timer requests go to the conversation agent, and Home Assistant's built-in timer intents handle them natively when the agent prefers local commands. Upstream's timer interception bypasses the "prefer handling commands locally" machinery rather than using it, so timers behaved differently depending on the agent.
 
-**Vendored integration (`custom_components/smart_listening`):** vendored from upstream 0.6.3 and **versioned independently** — this fork's releases start at `0.7.0` and follow their own decisions, not upstream's version numbers. Its one behavioral change vs upstream: **the name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
+**Vendored integration (`custom_components/smart_listening`):** vendored from upstream 0.6.3 and **versioned independently** — this fork's releases start at `0.7.0` and follow their own decisions, not upstream's version numbers. Its behavioral changes vs upstream:
+
+- **The name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
+- **A name that opens an accepted request is not passed on**: "hey Jarvis, play X" reaches the target agent as "play X". The classifier still judges the full sentence; only the forwarded request is stripped, and only when the name starts it ("play Jarvis" stays intact), so automations can match on the command itself. The decision log records the stripped text as `name_stripped`.
 
 ## Development
 
