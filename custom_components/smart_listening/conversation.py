@@ -94,7 +94,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_FILLERS = {"okay", "ok", "hey", "um", "uh", "please", "oh"}
+_FILLERS = {"okay", "ok", "hey", "hello", "um", "uh", "please", "oh"}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
@@ -212,8 +212,8 @@ def _spoken(user_input: conversation.ConversationInput, speech: str) -> conversa
     )
 
 
-_LEADING_FILLER = re.compile(r"^(?:hey|hi|ok|okay|oh|um|uh)\b[\s,.!]*", re.IGNORECASE)
-_LEADING_FILLER_WORDS = {"hey", "hi", "ok", "okay", "oh", "um", "uh"}
+_LEADING_FILLER = re.compile(r"^(?:hey|hello|hi|ok|okay|oh|um|uh)\b[\s,.!]*", re.IGNORECASE)
+_LEADING_FILLER_WORDS = {"hey", "hello", "hi", "ok", "okay", "oh", "um", "uh"}
 
 
 def _strip_name(text: str, names: tuple[str, ...]) -> str:

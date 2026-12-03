@@ -30,6 +30,10 @@ def test_leading_filler_is_stripped():
     assert strip_addressed_name("okay jarvis play the lights", NAMES) == "play the lights"
 
 
+def test_hello_filler_is_stripped():
+    assert strip_addressed_name("hello jarvis, play Hotel California", NAMES) == "play Hotel California"
+
+
 def test_misheard_name_is_stripped():
     assert strip_addressed_name("jervis play Bohemian Rhapsody", NAMES) == "play Bohemian Rhapsody"
 
