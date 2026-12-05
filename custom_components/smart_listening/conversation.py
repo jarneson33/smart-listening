@@ -8,6 +8,10 @@ HA skips text-to-speech and saves nothing to the chat history.
 
 Wake word and button requests (run sensor off) are passed through unchanged.
 
+With "prefer handling commands locally" on, an accepted request is offered to the
+built-in agent first; only when it matches no intent does the request go to the
+target agent.
+
 If the target agent is missing, raises, times out or reports a server failure, the
 request goes to the backup agent; if that fails too, the assistant says it isn't
 available. Failures are written to the decision log, logged once in Home Assistant's
@@ -29,6 +33,7 @@ from typing import Any, Literal
 
 from homeassistant.components import conversation
 from homeassistant.components.conversation.agent_manager import async_get_agent
+from homeassistant.components.conversation.const import HOME_ASSISTANT_AGENT
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED, MATCH_ALL, STATE_ON
 from homeassistant.core import Event, HomeAssistant, callback
@@ -47,6 +52,7 @@ from .const import (
     CONF_ADDRESS_THRESHOLD,
     CONF_AGENT_TIMEOUT,
     CONF_BACKUP_AGENT,
+    CONF_PREFER_LOCAL,
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_API_KEY,
     CONF_CLASSIFIER_MODEL,
@@ -126,6 +132,15 @@ def _name_match(text: str, names: tuple[str, ...]) -> tuple[float, str | None, i
                             w for j, w in enumerate(words) if not i <= j < i + k and w not in _FILLERS
                         )
     return round(best, 2), best_name, pos, rest
+
+
+def _no_intent(result: conversation.ConversationResult) -> bool:
+    """True when the built-in agent matched no intent (its "I didn't understand" answer)."""
+    response = result.response
+    return (
+        response.response_type == intent.IntentResponseType.ERROR
+        and response.error_code == intent.IntentResponseErrorCode.NO_INTENT_MATCH
+    )
 
 
 def _speech(result: conversation.ConversationResult) -> str:
@@ -292,6 +307,7 @@ class SmartListeningAgent(conversation.ConversationEntity):
         opts = {**DEFAULTS, **entry.data, **entry.options}
         self._target_agent: str = opts[CONF_TARGET_AGENT]
         self._backup_agent: str = opts.get(CONF_BACKUP_AGENT) or ""
+        self._prefer_local: bool = bool(opts[CONF_PREFER_LOCAL])
         self._agent_timeout = float(opts[CONF_AGENT_TIMEOUT])
         self._keep_listening = bool(opts[CONF_KEEP_LISTENING])
         self._name_pause = int(opts[CONF_NAME_PAUSE])
@@ -630,11 +646,22 @@ class SmartListeningAgent(conversation.ConversationEntity):
     async def _forward(
         self, user_input: conversation.ConversationInput
     ) -> tuple[conversation.ConversationResult, dict[str, Any]]:
-        """Hand the request to the target agent, then the backup; never fail silently."""
+        """Hand the request to the local intents (when preferred), then the target
+        agent, then the backup; never fail silently."""
         info: dict[str, Any] = {}
-        result, err = await self._call_agent(self._target_agent, user_input)
+        result: conversation.ConversationResult | None = None
+        err: str | None = None
+        if self._prefer_local and self._target_agent != HOME_ASSISTANT_AGENT:
+            local, local_err = await self._call_agent(HOME_ASSISTANT_AGENT, user_input)
+            if local_err is None and not _no_intent(local):
+                info["answered_by"] = "local intents"
+                result = local
+            else:
+                info["local_first"] = local_err or "no intent matched"
+        if result is None:
+            result, err = await self._call_agent(self._target_agent, user_input)
         if err is None:
-            info["answered_by"] = self._target_agent
+            info.setdefault("answered_by", self._target_agent)
         else:
             info["agent_error"] = err
             if self._backup_agent and self._backup_agent != self._target_agent:

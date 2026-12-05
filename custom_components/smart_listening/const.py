@@ -8,6 +8,7 @@ DOMAIN = "smart_listening"
 CONF_TARGET_AGENT = "target_agent"
 # Tried when the target agent is missing, raises, times out or reports a server failure.
 CONF_BACKUP_AGENT = "backup_agent"
+CONF_PREFER_LOCAL = "prefer_local"
 # Seconds an agent may take before it counts as failed.
 CONF_AGENT_TIMEOUT = "agent_timeout"
 # Keep the microphone open after every answer (judged as a possible follow-up), not only
@@ -73,6 +74,7 @@ CLASSIFIER_DEFAULTS = {
 
 DEFAULTS = {
     CONF_BACKUP_AGENT: "",
+    CONF_PREFER_LOCAL: False,
     CONF_AGENT_TIMEOUT: 60,
     CONF_KEEP_LISTENING: True,
     # Silence (ms) after the name before the Voice PE ends the utterance, sent to each

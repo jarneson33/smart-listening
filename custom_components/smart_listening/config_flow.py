@@ -29,6 +29,7 @@ from .const import (
     CONF_ADDRESS_THRESHOLD,
     CONF_AGENT_TIMEOUT,
     CONF_BACKUP_AGENT,
+    CONF_PREFER_LOCAL,
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_ACCOUNT,
     CONF_CLASSIFIER_API_KEY,
@@ -269,6 +270,7 @@ class SmartListeningOptionsFlow(OptionsFlow):
                     {
                         vol.Required(CONF_TARGET_AGENT): _AGENT,
                         vol.Optional(CONF_BACKUP_AGENT): _AGENT,
+                        vol.Required(CONF_PREFER_LOCAL): _BOOL,
                         vol.Required(CONF_AGENT_TIMEOUT): _TIMEOUT,
                         vol.Required(CONF_NAMES): _TEXT,
                         vol.Required(CONF_CLASSIFIER): _CLASSIFIER,

@@ -50,6 +50,7 @@
         "data": {
           "target_agent": "Conversation agent",
           "backup_agent": "Backup conversation agent",
+          "prefer_local": "Prefer handling commands locally",
           "agent_timeout": "Agent timeout",
           "assistant_names": "Assistant names",
           "classifier": "Classifier",
@@ -69,6 +70,7 @@
         "data_description": {
           "target_agent": "The agent that answers accepted requests.",
           "backup_agent": "Optional. Answers when the main agent is missing, fails, times out or reports a server error. Leave empty to say that the assistant isn't available instead.",
+          "prefer_local": "When on, accepted requests are tried with Home Assistant's built-in intents first and only go to the conversation agent when no intent matches. Faster and more predictable for device commands; the conversation agent still answers everything else.",
           "agent_timeout": "How long an agent may take to answer before it counts as failed.",
           "address_threshold": "How sure the classifier must be that speech containing the name is a request. Higher means fewer false replies and more missed requests.",
           "wake_word_threshold": "Used instead when the device's wake word model also heard the name.",
