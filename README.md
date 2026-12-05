@@ -23,6 +23,7 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
 - ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
+- ✅ **Prefer Local Commands (this fork's change)**: Optional — accepted requests are tried with Home Assistant's built-in intents first, so device commands execute instantly without the LLM; only unmatched requests fall through to the conversation agent
 - ✅ **Visible Failures**: An agent or classifier that stops answering shows under Settings → Repairs until it recovers
 - ✅ **Decision Log**: Optional log of every decision, with scores, for tuning
 
@@ -223,6 +224,7 @@ This fork is not a plain mirror. Everything below is this repo's own work on top
 
 - **The name said on its own is ignored, exactly like ignored side talk** — upstream answers "Hi, how can I help?" and opens the microphone. That greeting also misfired after commands handled by the local agent (the "prefer local commands" case), since such runs never reach Smart Listening and upstream read them as "name heard, no speech".
 - **A name that opens an accepted request is not passed on**: "hey Jarvis, play X" reaches the target agent as "play X". The classifier still judges the full sentence; only the forwarded request is stripped, and only when the name starts it ("play Jarvis" stays intact), so automations can match on the command itself. The decision log records the stripped text as `name_stripped`.
+- **"Prefer handling commands locally" moved inside the gate**: Home Assistant's own pipeline-level version of this option runs the built-in intents *before* the conversation agent, so intent-shaped speech was answered without Smart Listening ever judging it. The pipeline option must stay off for Smart Listening to gate everything. This fork adds a setting of the same name *inside* Smart Listening: when enabled, an accepted request is offered to the built-in agent first, and only when it matches no intent (`no_intent_match`) does the request go to the conversation agent. Device commands still execute locally in milliseconds; the LLM answers everything else; nothing bypasses the gate. The decision log records `answered_by: "local intents"` and, on a fall-through, `local_first`.
 
 ## Development
 
