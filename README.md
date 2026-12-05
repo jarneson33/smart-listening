@@ -161,6 +161,17 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 - **[Configuration reference](docs/configuration.md)** — every setting and its default, plus how to tune the thresholds
 - **[Classifiers](docs/classifiers.md)** — the classifier options (self-hosted Clef, Clef on Cloudflare, Jev, any OpenAI-compatible endpoint, name only) and measured comparisons
 
+### Tuning the VAD cutoff without reflashing (optional)
+
+The on-device VAD decides when speech is loud/clear enough to start a Smart Listening run. Its cutoff is compile-time only in stock ESPHome, so testing a new value normally means reflashing. An optional firmware package adds a **VAD cutoff** number entity to the satellite so you can tune it live from Home Assistant — it ships a small `external_components` override of `micro_wake_word` that exposes the cutoff as a runtime setter (see `esphome/components/micro_wake_word/README.md`):
+
+```yaml
+packages:
+  vad_knob: github://jarneson33/smart-listening/esphome/smart-listening-vad-knob.yaml@main
+```
+
+Higher cutoff = stricter (fewer noise-triggered runs, may clip quiet speech); the stock default is 50. The value survives reboots. One caveat: the override pins the component to the ESPHome version it was vendored from (currently 2026.11.2), so re-vendor it after major ESPHome add-on updates — the steps are in the README above.
+
 ## When the conversation agent is down
 
 If the agent that answers requests can't be reached, Smart Listening does not leave you in silence:
