@@ -127,8 +127,33 @@ async def test_agent_that_is_the_built_in_is_called_once():
 
 
 @pytest.mark.asyncio
+async def test_no_valid_targets_falls_through_to_the_agent():
+    # An intent matched but nothing it could act on was exposed ("what's the weather?"
+    # with no weather entity): the sentence did not apply, so the agent answers it.
+    a = _agent(prefer_local=True)
+    calls = []
+
+    async def call(agent_id, user_input):
+        calls.append(agent_id)
+        if agent_id == slc.HOME_ASSISTANT_AGENT:
+            response = slc.intent.IntentResponse(language="en")
+            response.response_type = slc.intent.IntentResponseType.ERROR
+            response.error_code = slc.intent.IntentResponseErrorCode.NO_VALID_TARGETS
+            response.async_set_speech("Sorry, no weather is exposed")
+            return slc.conversation.ConversationResult(response=response, conversation_id="c1"), None
+        return _result("It's currently 34 degrees and clear."), None
+
+    a._call_agent = call
+    result, info = await a._forward(_ui("what is the weather?"))
+    assert calls == [slc.HOME_ASSISTANT_AGENT, "conversation.halogen"]
+    assert info["answered_by"] == "conversation.halogen"
+    assert info["local_first"] == "no matching entities"
+
+
+@pytest.mark.asyncio
 async def test_local_error_answer_is_kept_not_falled_through():
-    # An intent that matched but failed ("the garage door is jammed") is a real answer.
+    # An intent that matched and had targets but failed ("the garage door is jammed")
+    # is a real answer — only "the sentence did not apply" errors fall through.
     a = _agent(prefer_local=True)
     calls = []
 
@@ -136,8 +161,8 @@ async def test_local_error_answer_is_kept_not_falled_through():
         calls.append(agent_id)
         response = slc.intent.IntentResponse(language="en")
         response.response_type = slc.intent.IntentResponseType.ERROR
-        response.error_code = slc.intent.IntentResponseErrorCode.NO_VALID_TARGETS
-        response.async_set_speech("No matching entities found.")
+        response.error_code = slc.intent.IntentResponseErrorCode.FAILED_TO_HANDLE
+        response.async_set_speech("Sorry, the garage door is jammed.")
         return slc.conversation.ConversationResult(response=response, conversation_id="c1"), None
 
     a._call_agent = call
