@@ -134,13 +134,24 @@ def _name_match(text: str, names: tuple[str, ...]) -> tuple[float, str | None, i
     return round(best, 2), best_name, pos, rest
 
 
-def _no_intent(result: conversation.ConversationResult) -> bool:
-    """True when the built-in agent matched no intent (its "I didn't understand" answer)."""
+def _local_fallthrough(result: conversation.ConversationResult) -> str | None:
+    """Why the built-in agent could not handle this request, or None to keep its answer.
+
+    Mirrors Home Assistant's default agent, which treats these error codes as "the
+    sentence did not apply" and hands the request to the next agent (its
+    _MATCH_ERROR_CODES): NO_INTENT_MATCH — nothing matched; NO_VALID_TARGETS — an
+    intent matched but no area/device/entity did (e.g. "what's the weather?" with no
+    weather entity exposed). FAILED_TO_HANDLE is deliberately NOT a fall-through: a
+    matched intent that failed to act ("the garage door is jammed") is a real answer.
+    """
     response = result.response
-    return (
-        response.response_type == intent.IntentResponseType.ERROR
-        and response.error_code == intent.IntentResponseErrorCode.NO_INTENT_MATCH
-    )
+    if response.response_type != intent.IntentResponseType.ERROR:
+        return None
+    if response.error_code == intent.IntentResponseErrorCode.NO_INTENT_MATCH:
+        return "no intent matched"
+    if response.error_code == intent.IntentResponseErrorCode.NO_VALID_TARGETS:
+        return "no matching entities"
+    return None
 
 
 def _speech(result: conversation.ConversationResult) -> str:
@@ -653,11 +664,12 @@ class SmartListeningAgent(conversation.ConversationEntity):
         err: str | None = None
         if self._prefer_local and self._target_agent != HOME_ASSISTANT_AGENT:
             local, local_err = await self._call_agent(HOME_ASSISTANT_AGENT, user_input)
-            if local_err is None and not _no_intent(local):
+            reason = local_err if local_err is not None else _local_fallthrough(local)
+            if reason is None:
                 info["answered_by"] = "local intents"
                 result = local
             else:
-                info["local_first"] = local_err or "no intent matched"
+                info["local_first"] = reason
         if result is None:
             result, err = await self._call_agent(self._target_agent, user_input)
         if err is None:
