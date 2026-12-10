@@ -24,7 +24,6 @@ from .const import (
     CLEF_CLOUD_BASE,
     CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
-    CLASSIFIER_CLEF_CLOUD,
     CLASSIFIER_JEV,
     CLASSIFIER_OPENAI,
     CLASSIFIER_TIMEOUT,
@@ -388,11 +387,11 @@ def make_classifier(
     entity_id: str = "",
 ) -> Classifier | None:
     """The configured backend, or None for name-only mode."""
-    if kind in (CLASSIFIER_CLEF, CLASSIFIER_CLEF_CLOUD):
-        # One Clef entry: a Cloudflare Workers AI URL (built when a Cloudflare account
-        # ID is entered) means the cloud-hosted model; CLASSIFIER_CLEF_CLOUD is the
-        # pre-merge type name for the same configuration.
-        if kind == CLASSIFIER_CLEF_CLOUD or url.startswith(CLEF_CLOUD_BASE):
+    if kind == CLASSIFIER_CLEF:
+        # One Clef entry: a Workers AI URL -- built from the Cloudflare account ID
+        # entered on the setup screen -- means the same model hosted on Cloudflare;
+        # anything else is the local server.
+        if url.startswith(CLEF_CLOUD_BASE):
             return ClefCloudClassifier(hass, url, model, api_key)
         return ClefClassifier(hass, url, model, api_key, clef_field)
     if kind == CLASSIFIER_JEV:

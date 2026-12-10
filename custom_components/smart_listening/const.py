@@ -41,19 +41,16 @@ CONF_DECISION_LOG = "decision_log"
 
 # Classifier backends
 CLASSIFIER_CLEF = "clef"
-CLASSIFIER_CLEF_CLOUD = "clef_cloud"
 CLASSIFIER_JEV = "jev"
 CLASSIFIER_OPENAI = "openai"
 CLASSIFIER_AI_TASK = "ai_task"
 CLASSIFIER_NAME_ONLY = "name_only"
-# Clef on Cloudflare is not a separate choice any more: there is one Clef entry, and
-# entering a Cloudflare account ID on it is what switches the backend to Workers AI.
-# CLASSIFIER_CLEF_CLOUD stays defined so entries saved before the merge keep working.
+# Clef on Cloudflare is not a separate choice: there is one Clef entry, and entering a
+# Cloudflare account ID on it is what switches the backend to Workers AI.
 CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_JEV, CLASSIFIER_OPENAI, CLASSIFIER_AI_TASK, CLASSIFIER_NAME_ONLY]
 # Shown as the agent's device model.
 CLASSIFIER_DISPLAY_NAMES = {
     CLASSIFIER_CLEF: "Clef",
-    CLASSIFIER_CLEF_CLOUD: "Clef on Cloudflare",  # legacy entries only
     CLASSIFIER_JEV: "Jev",
     CLASSIFIER_OPENAI: "OpenAI-compatible",
     CLASSIFIER_AI_TASK: "Decision model",

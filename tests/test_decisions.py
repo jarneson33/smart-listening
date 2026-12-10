@@ -355,11 +355,9 @@ async def test_clef_on_cloudflare_via_account_id(monkeypatch):
     assert data["classifier_url"] == url and data["classifier_model"] == "clef"
 
     # The account ID is what marks the entry as Cloudflare-hosted: the one Clef type
-    # routes to the cloud classifier off the built URL, and the pre-merge type name
-    # still routes there too, for entries saved before the merge.
+    # routes to the cloud classifier off the Workers AI URL validation built from it.
     c = cl.make_classifier(None, "clef", data["classifier_url"], data["classifier_model"], data["classifier_api_key"])
     assert isinstance(c, cl.ClefCloudClassifier)
-    assert isinstance(cl.make_classifier(None, "clef_cloud", url, "clef", UNIT_KEY), cl.ClefCloudClassifier)
     r = await c.address("Nova, what time is it?", "Nova")
     sent_url, kw = client.sent[-1]
     body = kw["json"]
@@ -370,7 +368,6 @@ async def test_clef_on_cloudflare_via_account_id(monkeypatch):
     assert list(body["questions"]) == [cl.KIND, cl.ADDRESS]
     assert "instructions" in body["questions"][cl.ADDRESS] and "question" not in body["questions"][cl.ADDRESS]
     assert r["p"] == 0.9  # unwrapped from Cloudflare's {"result": ...}
-
 
 
 @pytest.mark.asyncio
@@ -405,20 +402,12 @@ async def test_clef_cloud_validation_errors():
         assert errors == {field: code}
 
 
-@pytest.mark.asyncio
-async def test_legacy_clef_cloud_entry_normalizes_to_the_merged_clef():
-    from custom_components.smart_listening.config_flow import _validate_classifier
-
-    # A pre-merge entry: its stored account and model carry over to the one Clef
-    # entry, and the missing Workers AI permission stops setup before any probe.
-    data = {"classifier": "clef_cloud", "cloudflare_account_id": "abc123", "classifier_model": "clef-flash"}
-    errors = {}
-    await _validate_classifier(None, data, errors)
-    assert list(errors) == ["classifier_api_key"]
-    assert errors["classifier_api_key"].startswith("no_api")
-    assert data["classifier"] == "clef"  # rewritten to the merged entry
-    assert data["classifier_model"] == "clef-flash" and data["cloudflare_account_id"] == "abc123"
-
+def test_pre_merge_clef_cloud_type_routes_nowhere():
+    # Breaking change (0.9.0): the pre-merge "Clef on Cloudflare" type was removed
+    # with no migration shim. An entry saved under it stops gating until it is
+    # re-saved as Clef with a Cloudflare account ID.
+    cf_url = "https://api.cloudflare.com/client/v4/accounts/abc123/ai/run/@cf/cloudflare/clef"
+    assert cl.make_classifier(None, "clef_cloud", cf_url, "clef", UNIT_KEY) is None
 
 
 def test_switching_classifier_resets_endpoint_and_threshold():

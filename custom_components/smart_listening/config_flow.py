@@ -26,7 +26,6 @@ from .classifier import make_classifier
 from .const import (
     CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
-    CLASSIFIER_CLEF_CLOUD,
     CLASSIFIER_DEFAULTS,
     CLASSIFIER_JEV,
     CLASSIFIER_NAME_ONLY,
@@ -193,11 +192,6 @@ def _classifier_fields(
 
 async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str]) -> None:
     kind = data.get(CONF_CLASSIFIER, CLASSIFIER_NAME_ONLY)
-    if kind == CLASSIFIER_CLEF_CLOUD:
-        # Pre-merge type name for the cloud-hosted model. Cloudflare hosting is chosen
-        # by entering an account ID on the one Clef entry now; stored values carry over.
-        kind = CLASSIFIER_CLEF
-        data[CONF_CLASSIFIER] = CLASSIFIER_CLEF
     if kind == CLASSIFIER_NAME_ONLY:
         return
     if kind == CLASSIFIER_CLEF:
@@ -368,10 +362,6 @@ class SmartListeningOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         current = {**DEFAULTS, **self.config_entry.options}
-        if current.get(CONF_CLASSIFIER) == CLASSIFIER_CLEF_CLOUD:
-            # Pre-merge type name; the picker offers one Clef entry now, and the stored
-            # Cloudflare account ID is what marks it as the cloud-hosted one.
-            current[CONF_CLASSIFIER] = CLASSIFIER_CLEF
         if user_input is not None:
             candidate = {**current, **user_input}
             _clear_omitted(user_input, candidate, (CONF_BACKUP_AGENT, CONF_REPLY_SCRIPT))
