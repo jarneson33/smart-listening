@@ -16,6 +16,14 @@ The same model, hosted by Cloudflare (`@cf/cloudflare/clef`), for when you do no
 
 Transcripts that contain the name, and speech inside the follow-up window, are sent to Cloudflare. If Workers AI cannot be reached, Smart Listening falls back to the name-only rule below.
 
+## Decision model connection (Clef and Clef on Cloudflare)
+
+The two Clef classifiers can take their connection from a registered Home Assistant decision model instead of a hand-entered endpoint. A decision model is an `ai_task` entity registered by an integration such as Local OpenAI LLM ("Add decision model"); it carries its own server, model and API key. In setup and in the options, after choosing the classifier type, pick "Use a registered decision model" and choose one from a dropdown that lists every registered entity, the same pattern as the target agent. Smart Listening then asks its questions through Home Assistant's own `ai_task.evaluate` service and connects nowhere itself.
+
+This works because `ai_task.evaluate` speaks the same System One question vocabulary Clef uses (choice questions with instructions and criteria), so the measured Clef request shape — the "instructions" field, kind question first — carries over as is, along with that type's default thresholds (0.5 for requests, 0.8 for follow-ups). Jev and the OpenAI-compatible backend stay manual-only: `ai_task` rejects Jev's noul questions with criteria, and the OpenAI-compatible protocol is not what the evaluate service speaks.
+
+The thresholds are not measured for a specific decision model yet; start from the Clef values and tune with the decision log on. Choosing "Enter the connection details manually" asks for the URL (and model or API key) again.
+
 ## Jev (TypeSafe, cloud)
 
 TypeSafe's hosted System One model, for when you do not run a decision server yourself. You need an API key from TypeSafe. The model is pinned to `jev-1.14.0`, because `jev-latest` changes with each release and thresholds are tuned to one version. Around 150 to 180 ms per decision. Pricing is per input token (output is free), which comes to pennies a month for a household.
@@ -25,10 +33,6 @@ Transcripts that contain the name, and speech inside the follow-up window, are s
 ## OpenAI-compatible endpoint
 
 Any chat completions API: Ollama, vLLM, LM Studio, or a cloud provider. Enter the base URL (for example `http://192.168.1.20:11434/v1`), the model name and, if needed, an API key. The model is asked for a JSON answer with a confidence score. This is slower than a dedicated decision model and its scores are less well calibrated, so expect to tune the thresholds.
-
-## Decision model (Home Assistant AI task)
-
-A registered Home Assistant `ai_task` entity that can evaluate questions, for example one created through the Local OpenAI LLM integration from a decision model served by Halogen. The dropdown lists every registered decision model, the same way Smart Listening lists conversation agents for the target agent. There is no URL, model name or API key to enter: the integration that registered the entity owns the connection, and Smart Listening inherits it. Requests go through Home Assistant's own `ai_task.evaluate` service, so the same decision models configured elsewhere in Home Assistant do the gating. The thresholds are not measured for this backend yet; they start at Clef's values (0.5, and 0.8 for follow-ups) and should be tuned with the decision log on.
 
 ## Name only
 

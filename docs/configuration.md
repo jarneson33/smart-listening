@@ -12,7 +12,7 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 | Agent timeout | 60 s | How long an agent may take to answer before it counts as failed |
 | Assistant names | | Names the assistant answers to, comma separated |
 | Classifier | Clef | How speech containing the name is judged. See [Classifiers](classifiers.md) |
-| Request threshold | Clef 0.5, decision model 0.5, Jev 0.7, others 0.8 | How sure the classifier must be that speech containing the name is a request |
+| Request threshold | Clef and Clef on Cloudflare 0.5, Jev 0.7, others 0.8 | How sure the classifier must be that speech containing the name is a request |
 | Request threshold when the wake word was heard | 0.6 | Used instead when the device's wake word model also heard the name |
 | Follow-up threshold | 0.8 | How sure the classifier must be that speech after a reply continues the conversation |
 | Keep listening after every answer | On | The device listens again straight after each answer; what it hears is judged as a follow-up. Off: only when the agent asks a question |
