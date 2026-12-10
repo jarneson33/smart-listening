@@ -126,12 +126,13 @@ def _classifier_fields(
 ) -> tuple[dict[Any, Any], dict[str, Any]]:
     """The endpoint settings one classifier backend needs, as (schema fields, suggestions).
 
-    Only the selected backend's fields are ever shown: a direct HTTP backend (Clef, Jev,
-    Clef on Cloudflare, OpenAI-compatible) is given its URL, model and key here, while
-    the decision-model backend only picks the registered ai_task entity -- that entity's
-    integration owns the server, model and key, so there is nothing else to configure.
-    ``prefilled`` seeds the suggestions with an entry's stored values (options flow);
-    the setup flow passes nothing and gets each backend's defaults instead."""
+    Only the selected backend's fields are ever shown: a direct HTTP backend (Clef --
+    local or, with a Cloudflare account ID, on Workers AI -- Jev and OpenAI-compatible)
+    is given its fields here, while the decision-model backend only picks the registered
+    ai_task entity -- that entity's integration owns the server, model and key, so there
+    is nothing else to configure. ``prefilled`` seeds the suggestions with an entry's
+    stored values (options flow); the setup flow passes nothing and gets each backend's
+    defaults instead."""
     prefilled = prefilled or {}
     if kind == CLASSIFIER_AI_TASK:
         return (
@@ -157,28 +158,22 @@ def _classifier_fields(
                 CONF_CLASSIFIER_URL: prefilled.get(CONF_CLASSIFIER_URL) or JEV_URL,
             },
         )
-    if kind == CLASSIFIER_CLEF_CLOUD:
+    if kind == CLASSIFIER_CLEF:
+        # One Clef entry, two places it runs: enter the local server's URL, or leave it
+        # empty and enter a Cloudflare account ID (plus an API token) to run the same
+        # model on Workers AI instead.
         return (
             {
-                vol.Required(CONF_CLASSIFIER_ACCOUNT): _TEXT,
-                vol.Required(CONF_CLASSIFIER_API_KEY): _PASSWORD,
-                vol.Required(CONF_CLASSIFIER_MODEL): _TEXT,
+                vol.Optional(CONF_CLASSIFIER_ACCOUNT): _TEXT,
+                vol.Optional(CONF_CLASSIFIER_URL): _URL,
+                vol.Optional(CONF_CLASSIFIER_MODEL): _TEXT,
+                vol.Optional(CONF_CLASSIFIER_API_KEY): _PASSWORD,
             },
             {
                 CONF_CLASSIFIER_ACCOUNT: prefilled.get(CONF_CLASSIFIER_ACCOUNT, ""),
-                CONF_CLASSIFIER_API_KEY: prefilled.get(CONF_CLASSIFIER_API_KEY, ""),
-                CONF_CLASSIFIER_MODEL: prefilled.get(CONF_CLASSIFIER_MODEL) or CLEF_CLOUD_MODEL,
-            },
-        )
-    if kind == CLASSIFIER_CLEF:
-        return (
-            {
-                vol.Required(CONF_CLASSIFIER_URL): _URL,
-                vol.Optional(CONF_CLASSIFIER_MODEL): _TEXT,
-            },
-            {
                 CONF_CLASSIFIER_URL: prefilled.get(CONF_CLASSIFIER_URL, ""),
                 CONF_CLASSIFIER_MODEL: prefilled.get(CONF_CLASSIFIER_MODEL) or "clef",
+                CONF_CLASSIFIER_API_KEY: prefilled.get(CONF_CLASSIFIER_API_KEY, ""),
             },
         )
     # OpenAI-compatible endpoint: model required, key only when the server wants one.
@@ -198,23 +193,32 @@ def _classifier_fields(
 
 async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str]) -> None:
     kind = data.get(CONF_CLASSIFIER, CLASSIFIER_NAME_ONLY)
+    if kind == CLASSIFIER_CLEF_CLOUD:
+        # Pre-merge type name for the cloud-hosted model. Cloudflare hosting is chosen
+        # by entering an account ID on the one Clef entry now; stored values carry over.
+        kind = CLASSIFIER_CLEF
+        data[CONF_CLASSIFIER] = CLASSIFIER_CLEF
     if kind == CLASSIFIER_NAME_ONLY:
         return
-    if kind == CLASSIFIER_CLEF_CLOUD:
+    if kind == CLASSIFIER_CLEF:
         account = data.get(CONF_CLASSIFIER_ACCOUNT, "").strip()
-        model = data.get(CONF_CLASSIFIER_MODEL, "").strip() or CLEF_CLOUD_MODEL
-        if not account:
-            errors[CONF_CLASSIFIER_ACCOUNT] = "no_account"
-            return
-        if model not in CLEF_CLOUD_MODELS:
-            errors[CONF_CLASSIFIER_MODEL] = "invalid_clef_model"
-            return
-        if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
-            errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
-            return
-        data[CONF_CLASSIFIER_ACCOUNT] = account
-        data[CONF_CLASSIFIER_MODEL] = model
-        data[CONF_CLASSIFIER_URL] = CLEF_CLOUD_URL.format(account=account, model=model)
+        if account:
+            # An account ID means the same model on Cloudflare Workers AI: the endpoint
+            # is built from it, so there is no URL to type and a token is required.
+            model = data.get(CONF_CLASSIFIER_MODEL, "").strip() or CLEF_CLOUD_MODEL
+            if model not in CLEF_CLOUD_MODELS:
+                errors[CONF_CLASSIFIER_MODEL] = "invalid_clef_model"
+                return
+            if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
+                errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
+                return
+            data[CONF_CLASSIFIER_ACCOUNT] = account
+            data[CONF_CLASSIFIER_MODEL] = model
+            data[CONF_CLASSIFIER_URL] = CLEF_CLOUD_URL.format(account=account, model=model)
+        else:
+            # Local server: the URL is checked below; model defaults to what servers call it.
+            data[CONF_CLASSIFIER_ACCOUNT] = ""
+            data[CONF_CLASSIFIER_MODEL] = data.get(CONF_CLASSIFIER_MODEL, "").strip() or "clef"
     if kind == CLASSIFIER_JEV:
         data.setdefault(CONF_CLASSIFIER_URL, "")
         data[CONF_CLASSIFIER_URL] = data[CONF_CLASSIFIER_URL] or JEV_URL
@@ -260,13 +264,14 @@ async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str
 
 def _switch_classifier(current: dict[str, Any], candidate: dict[str, Any]) -> None:
     """When the options change to a different classifier, drop the old one's endpoint
-    (Jev and Clef on Cloudflare fill in their own; the decision model inherits its
-    connection from the integration that registered it) and use the new one's measured
-    request threshold, unless that threshold was changed on the same screen."""
+    (Jev fills in its own defaults, Clef's fields depend on whether a Cloudflare
+    account ID is entered, and the decision model inherits its connection from the
+    integration that registered it) and use the new one's measured request threshold,
+    unless that threshold was changed on the same screen."""
     kind = candidate[CONF_CLASSIFIER]
     if kind == current[CONF_CLASSIFIER]:
         return
-    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF_CLOUD, CLASSIFIER_AI_TASK):
+    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF, CLASSIFIER_AI_TASK):
         keys = [CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL]
         if kind == CLASSIFIER_AI_TASK:
             keys.append(CONF_CLASSIFIER_API_KEY)  # never used: the entity brings its own
@@ -363,6 +368,10 @@ class SmartListeningOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         current = {**DEFAULTS, **self.config_entry.options}
+        if current.get(CONF_CLASSIFIER) == CLASSIFIER_CLEF_CLOUD:
+            # Pre-merge type name; the picker offers one Clef entry now, and the stored
+            # Cloudflare account ID is what marks it as the cloud-hosted one.
+            current[CONF_CLASSIFIER] = CLASSIFIER_CLEF
         if user_input is not None:
             candidate = {**current, **user_input}
             _clear_omitted(user_input, candidate, (CONF_BACKUP_AGENT, CONF_REPLY_SCRIPT))

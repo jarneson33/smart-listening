@@ -21,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import (
+    CLEF_CLOUD_BASE,
     CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
     CLASSIFIER_CLEF_CLOUD,
@@ -191,8 +192,9 @@ class ClefClassifier(SystemOneClassifier):
 
 class ClefCloudClassifier(SystemOneClassifier):
     """Clef on Cloudflare Workers AI. The URL holds the account id (built by the setup
-    screen) and the key is a Cloudflare API token with Workers AI access. Uses the
-    documented "instructions" field, which is what its default threshold was measured on."""
+    screen when a Cloudflare account ID is entered for the Clef classifier) and the key
+    is a Cloudflare API token with Workers AI access. Uses the documented "instructions"
+    field, which is what its default threshold was measured on."""
 
     def __init__(self, hass: HomeAssistant, url: str, model: str = "", api_key: str = "") -> None:
         super().__init__(hass, url, model or "clef", api_key)
@@ -386,10 +388,13 @@ def make_classifier(
     entity_id: str = "",
 ) -> Classifier | None:
     """The configured backend, or None for name-only mode."""
-    if kind == CLASSIFIER_CLEF:
+    if kind in (CLASSIFIER_CLEF, CLASSIFIER_CLEF_CLOUD):
+        # One Clef entry: a Cloudflare Workers AI URL (built when a Cloudflare account
+        # ID is entered) means the cloud-hosted model; CLASSIFIER_CLEF_CLOUD is the
+        # pre-merge type name for the same configuration.
+        if kind == CLASSIFIER_CLEF_CLOUD or url.startswith(CLEF_CLOUD_BASE):
+            return ClefCloudClassifier(hass, url, model, api_key)
         return ClefClassifier(hass, url, model, api_key, clef_field)
-    if kind == CLASSIFIER_CLEF_CLOUD:
-        return ClefCloudClassifier(hass, url, model, api_key)
     if kind == CLASSIFIER_JEV:
         return JevClassifier(hass, url, model, api_key)
     if kind == CLASSIFIER_OPENAI:

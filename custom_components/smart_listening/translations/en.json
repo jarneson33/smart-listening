@@ -26,10 +26,10 @@
           "classifier_entity": "Decision model"
         },
         "data_description": {
-          "classifier_url": "Clef: the full decision endpoint, for example http://192.168.1.20:8080/v1/systemone. Jev: leave as is. OpenAI-compatible: the base URL, for example http://192.168.1.20:11434/v1.",
-          "classifier_model": "Model name as the server knows it. Self-hosted Clef: clef, or the name your server uses (Cloudflare/clef on SGLang). Clef on Cloudflare: clef, or clef-flash for the smaller, cheaper model. Jev: a pinned version such as jev-1.14.0 keeps answers stable; jev-latest changes with each release.",
-          "classifier_api_key": "Jev: the key from the TypeSafe console. Clef on Cloudflare: an API token with Workers AI permission. Leave empty for local servers that do not need one.",
-          "cloudflare_account_id": "Clef on Cloudflare: your account ID, shown in the Cloudflare dashboard under Workers AI.",
+          "classifier_url": "Clef: the full decision endpoint of your local server, for example http://192.168.1.20:8080/v1/systemone. Leave it empty and enter your Cloudflare account ID below instead to run Clef on Cloudflare Workers AI. Jev: leave as is. OpenAI-compatible: the base URL, for example http://192.168.1.20:11434/v1.",
+          "classifier_model": "Model name as the server knows it. Clef: clef, or the name your server uses (Cloudflare/clef on SGLang); on Cloudflare Workers AI: clef, or clef-flash for the smaller, cheaper model. Jev: a pinned version such as jev-1.14.0 keeps answers stable; jev-latest changes with each release.",
+          "classifier_api_key": "Jev: the key from the TypeSafe console. Clef on Cloudflare: an API token with Workers AI permission. Leave empty for a local Clef server or any endpoint that does not need one.",
+          "cloudflare_account_id": "Your Cloudflare account ID, shown in the Cloudflare dashboard under Workers AI. Entering it is what runs Clef on Cloudflare instead of on your own server; leave it empty to use a local server.",
           "classifier_entity": "An AI task entity that evaluates questions, registered by an integration such as Local OpenAI LLM. Its server, model and API key are used as configured there."
         }
       }
@@ -41,7 +41,6 @@
       "no_names": "Enter at least one name.",
       "target_is_self": "Choose a different agent: a Smart Listening agent cannot pass requests to itself.",
       "no_api_key": "Enter the API key.",
-      "no_account": "Enter your Cloudflare account ID.",
       "invalid_clef_model": "Enter clef or clef-flash.",
       "no_entity": "Choose a decision model.",
       "not_a_decision_model": "That entity cannot evaluate questions. Choose a registered decision model, for example one added through the Local OpenAI LLM integration."
@@ -96,10 +95,10 @@
           "classifier_entity": "Decision model"
         },
         "data_description": {
-          "classifier_url": "Clef: the full decision endpoint, for example http://192.168.1.20:8080/v1/systemone. Jev: leave as is. OpenAI-compatible: the base URL, for example http://192.168.1.20:11434/v1.",
-          "classifier_model": "Model name as the server knows it. Self-hosted Clef: clef, or the name your server uses (Cloudflare/clef on SGLang). Clef on Cloudflare: clef, or clef-flash for the smaller, cheaper model. Jev: a pinned version such as jev-1.14.0 keeps answers stable; jev-latest changes with each release.",
-          "classifier_api_key": "Jev: the key from the TypeSafe console. Clef on Cloudflare: an API token with Workers AI permission. Leave empty for local servers that do not need one.",
-          "cloudflare_account_id": "Clef on Cloudflare: your account ID, shown in the Cloudflare dashboard under Workers AI.",
+          "classifier_url": "Clef: the full decision endpoint of your local server, for example http://192.168.1.20:8080/v1/systemone. Leave it empty and enter your Cloudflare account ID below instead to run Clef on Cloudflare Workers AI. Jev: leave as is. OpenAI-compatible: the base URL, for example http://192.168.1.20:11434/v1.",
+          "classifier_model": "Model name as the server knows it. Clef: clef, or the name your server uses (Cloudflare/clef on SGLang); on Cloudflare Workers AI: clef, or clef-flash for the smaller, cheaper model. Jev: a pinned version such as jev-1.14.0 keeps answers stable; jev-latest changes with each release.",
+          "classifier_api_key": "Jev: the key from the TypeSafe console. Clef on Cloudflare: an API token with Workers AI permission. Leave empty for a local Clef server or any endpoint that does not need one.",
+          "cloudflare_account_id": "Your Cloudflare account ID, shown in the Cloudflare dashboard under Workers AI. Entering it is what runs Clef on Cloudflare instead of on your own server; leave it empty to use a local server.",
           "classifier_entity": "An AI task entity that evaluates questions, registered by an integration such as Local OpenAI LLM. Its server, model and API key are used as configured there."
         }
       }
@@ -111,7 +110,6 @@
       "no_names": "Enter at least one name.",
       "target_is_self": "Choose a different agent: a Smart Listening agent cannot pass requests to itself.",
       "no_api_key": "Enter the API key.",
-      "no_account": "Enter your Cloudflare account ID.",
       "invalid_clef_model": "Enter clef or clef-flash.",
       "backup_is_self": "Choose a different agent: a Smart Listening agent cannot be its own backup.",
       "no_entity": "Choose a decision model.",
@@ -124,8 +122,7 @@
   "selector": {
     "classifier": {
       "options": {
-        "clef": "Clef (local System One server)",
-        "clef_cloud": "Clef on Cloudflare Workers AI (needs an account ID and API token)",
+        "clef": "Clef (a System One server: local, or on Cloudflare Workers AI when a Cloudflare account ID is entered)",
         "jev": "Jev (TypeSafe's hosted System One model, needs an API key)",
         "openai": "OpenAI-compatible endpoint (Ollama, vLLM, LM Studio or a cloud API)",
         "ai_task": "Decision model (a registered Home Assistant AI task entity, for example from Local OpenAI LLM)",

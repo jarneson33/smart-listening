@@ -6,15 +6,11 @@ The classifier is only asked about speech that contains the name (or something c
 
 [Clef](https://huggingface.co/Cloudflare/clef) is Cloudflare's open-weight decision model (Apache 2.0), API-compatible with TypeSafe's Jev. You can run it yourself or use it on Cloudflare Workers AI. Both use the same model and the same request, so the same default threshold.
 
-## Clef (self-hosted)
+## Clef (local, or on Cloudflare Workers AI)
 
 Download [`Cloudflare/clef`](https://huggingface.co/Cloudflare/clef) from Hugging Face and serve it with SGLang, as the model card describes; the server answers at `/v1/systemone`. The full model needs a large GPU (around 55 GB of weights in BF16); community quantised builds, such as NVFP4, need less. Enter the full decision endpoint, for example `http://192.168.1.20:30000/v1/systemone`, and the model name your server uses (`Cloudflare/clef` on SGLang). Typically 70 to 100 ms per decision on a local GPU, and nothing leaves your network.
 
-## Clef on Cloudflare Workers AI
-
-The same model, hosted by Cloudflare (`@cf/cloudflare/clef`), for when you do not have a GPU for it. You need your Cloudflare account ID and an API token with Workers AI permission. Choose `clef`, or `clef-flash` for the smaller, cheaper model. Cloudflare lists Clef at $0.24 per million input tokens with zero data retention. Its speed and scores on Workers AI have not been measured for Smart Listening yet; the threshold is the one measured on the self-hosted weights, and `clef-flash` may need its own.
-
-Transcripts that contain the name, and speech inside the follow-up window, are sent to Cloudflare. If Workers AI cannot be reached, Smart Listening falls back to the name-only rule below.
+The same model is also hosted by Cloudflare (`@cf/cloudflare/clef`), for when you do not have a GPU for it. There is one Clef choice to pick: enter your Cloudflare account ID and an API token with Workers AI permission instead of a server URL, and that is what runs it on Cloudflare — the endpoint is built from the account ID. Choose `clef`, or `clef-flash` for the smaller, cheaper model. Cloudflare lists Clef at $0.24 per million input tokens with zero data retention. Its speed and scores on Workers AI have not been measured for Smart Listening yet; the threshold is the one measured on the self-hosted weights, and `clef-flash` may need its own. In this mode, transcripts that contain the name, and speech inside the follow-up window, are sent to Cloudflare. If Workers AI cannot be reached, Smart Listening falls back to the name-only rule below.
 
 ## Jev (TypeSafe, cloud)
 
@@ -42,7 +38,7 @@ Measured on 66 real transcripts from one home: 38 requests to the assistant, and
 | --- | --- | --- | --- |
 | Jev `jev-1.14.0` | 0.7 | 37 of 38 | 1 of 28 |
 | Jev `jev-1.14.0` | 0.6 | 38 of 38 | 2 of 28 |
-| Clef (self-hosted, NVFP4 build) | 0.5 | 34 of 38 | 1 of 28 |
+| Clef (local NVFP4 build) | 0.5 | 34 of 38 | 1 of 28 |
 
 On follow-ups, Jev accepted all 7 genuine follow-ups and none of the 5 unrelated lines, at any threshold from 0.5 to 0.8.
 
