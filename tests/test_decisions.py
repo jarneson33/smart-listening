@@ -602,10 +602,10 @@ def test_options_clear_an_emptied_backup():
     from custom_components.smart_listening.config_flow import _clear_omitted, _validate_basics
 
     candidate = {"backup_agent": "conversation.backup"}
-    _clear_omitted({"target_agent": "conversation.main"}, candidate)
+    _clear_omitted({"target_agent": "conversation.main"}, candidate, ("backup_agent",))
     assert candidate["backup_agent"] == ""
     candidate = {"backup_agent": "conversation.new"}
-    _clear_omitted({"backup_agent": "conversation.new"}, candidate)
+    _clear_omitted({"backup_agent": "conversation.new"}, candidate, ("backup_agent",))
     assert candidate["backup_agent"] == "conversation.new"
     errors = {}
     _validate_basics({"assistant_names": "Nova", "target_agent": "conversation.main",

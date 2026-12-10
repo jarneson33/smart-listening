@@ -9,12 +9,15 @@ import custom_components.smart_listening.config_flow as cf
 from custom_components.smart_listening.const import (
     CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
+    CLASSIFIER_JEV,
     CONF_ADDRESS_THRESHOLD,
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_API_KEY,
     CONF_CLASSIFIER_ENTITY,
     CONF_CLASSIFIER_MODEL,
     CONF_CLASSIFIER_URL,
+    CONF_NAMES,
+    CONF_TARGET_AGENT,
 )
 
 
@@ -205,3 +208,93 @@ def test_leaving_the_entity_backend_clears_the_chosen_entity():
     cand = {**current, CONF_CLASSIFIER: CLASSIFIER_CLEF}
     cf._switch_classifier(current, cand)
     assert cand[CONF_CLASSIFIER_ENTITY] == ""
+
+
+# --- the options flow shows only the fields the chosen backend needs ---
+
+
+def _capture(flow):
+    """Record what the flow would show the user instead of building HA results."""
+    seen: dict = {}
+
+    def show(**kw):
+        seen["form"] = kw
+        return {"type": "form", **kw}
+
+    def create(data=None, title=None):
+        seen["entry"] = data
+        return {"type": "create_entry"}
+
+    def abort(reason=None, **kw):
+        seen["abort"] = reason
+        return {"type": "abort"}
+
+    flow.async_show_form = show
+    flow.async_create_entry = create
+    flow.async_abort = abort
+    return seen
+
+
+def _field_names(schema):
+    return {getattr(key, "schema", key) for key in schema.schema}
+
+
+def _options_flow(options):
+    hass, _calls = _hass(reply={"answers": {"ok": {"type": "noul", "noul": 0.9}}}, states=[DECIDER])
+
+    class _Flow(cf.SmartListeningOptionsFlow):
+        """The real options flow with config_entry stubbed (it is a read-only property)."""
+
+        @property
+        def config_entry(self):
+            return SimpleNamespace(options=dict(options))
+
+    flow = _Flow()
+    flow.hass = hass
+    return flow, _capture(flow), hass
+
+
+def test_general_options_step_offers_no_endpoint_fields():
+    """The URL / model / API key / entity fields are not on the general screen at all."""
+    flow, seen, _ = _options_flow({CONF_CLASSIFIER: CLASSIFIER_CLEF, CONF_CLASSIFIER_URL: "http://x/v1/systemone"})
+    asyncio.run(flow.async_step_init(None))
+    names = _field_names(seen["form"]["data_schema"])
+    assert CONF_CLASSIFIER in names  # the picker stays
+    for gone in (CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL, CONF_CLASSIFIER_API_KEY, CONF_CLASSIFIER_ENTITY):
+        assert gone not in names
+
+
+def test_changing_to_a_decision_model_in_options_asks_only_for_the_entity():
+    """Switching the classifier no longer drags URL/key fields onto the screen."""
+    flow, seen, _ = _options_flow(
+        {
+            CONF_CLASSIFIER: CLASSIFIER_CLEF,
+            CONF_CLASSIFIER_URL: "http://x/v1/systemone",
+            CONF_NAMES: "Nova",
+            CONF_TARGET_AGENT: "conversation.main",
+        }
+    )
+    change = {
+        CONF_NAMES: "Nova",
+        CONF_TARGET_AGENT: "conversation.main",
+        CONF_CLASSIFIER: CLASSIFIER_AI_TASK,
+        CONF_ADDRESS_THRESHOLD: 0.5,
+    }
+    asyncio.run(flow.async_step_init(change))
+    # straight on to the classifier step, which offers only the entity picker
+    assert _field_names(seen["form"]["data_schema"]) == {CONF_CLASSIFIER_ENTITY}
+
+
+def test_classifier_step_prefills_the_stored_values():
+    _fields, suggested = cf._classifier_fields(
+        CLASSIFIER_CLEF,
+        None,
+        prefilled={CONF_CLASSIFIER_URL: "http://stored/v1/systemone", CONF_CLASSIFIER_MODEL: "clef"},
+    )
+    assert suggested[CONF_CLASSIFIER_URL] == "http://stored/v1/systemone"
+    assert suggested[CONF_CLASSIFIER_MODEL] == "clef"
+    _fields, suggested = cf._classifier_fields(CLASSIFIER_JEV, None, prefilled={})
+    assert suggested[CONF_CLASSIFIER_URL].startswith("http")  # Jev's defaults, for a fresh setup
+    hass, _ = _hass(states=[DECIDER])
+    _fields, suggested = cf._classifier_fields(CLASSIFIER_AI_TASK, hass, prefilled={CONF_CLASSIFIER_ENTITY: "ai_task.decider"})
+    assert suggested[CONF_CLASSIFIER_ENTITY] == "ai_task.decider"
