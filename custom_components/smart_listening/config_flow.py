@@ -68,7 +68,7 @@ _URL = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelec
 _PASSWORD = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
 _CLASSIFIER = selector.SelectSelector(
     selector.SelectSelectorConfig(
-        options=CLASSIFIERS, translation_key="classifier", mode=selector.SelectSelectorMode.LIST
+        options=CLASSIFIERS, translation_key="classifier", mode=selector.SelectSelectorMode.DROPDOWN
     )
 )
 _PROBABILITY = selector.NumberSelector(
