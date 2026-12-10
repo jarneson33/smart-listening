@@ -6,15 +6,11 @@ The classifier is only asked about speech that contains the name (or something c
 
 [Clef](https://huggingface.co/Cloudflare/clef) is Cloudflare's open-weight decision model (Apache 2.0), API-compatible with TypeSafe's Jev. You can run it yourself or use it on Cloudflare Workers AI. Both use the same model and the same request, so the same default threshold.
 
-## Clef (self-hosted)
+## Clef (local, or on Cloudflare Workers AI)
 
 Download [`Cloudflare/clef`](https://huggingface.co/Cloudflare/clef) from Hugging Face and serve it with SGLang, as the model card describes; the server answers at `/v1/systemone`. The full model needs a large GPU (around 55 GB of weights in BF16); community quantised builds, such as NVFP4, need less. Enter the full decision endpoint, for example `http://192.168.1.20:30000/v1/systemone`, and the model name your server uses (`Cloudflare/clef` on SGLang). Typically 70 to 100 ms per decision on a local GPU, and nothing leaves your network.
 
-## Clef on Cloudflare Workers AI
-
-The same model, hosted by Cloudflare (`@cf/cloudflare/clef`), for when you do not have a GPU for it. You need your Cloudflare account ID and an API token with Workers AI permission. Choose `clef`, or `clef-flash` for the smaller, cheaper model. Cloudflare lists Clef at $0.24 per million input tokens with zero data retention. Its speed and scores on Workers AI have not been measured for Smart Listening yet; the threshold is the one measured on the self-hosted weights, and `clef-flash` may need its own.
-
-Transcripts that contain the name, and speech inside the follow-up window, are sent to Cloudflare. If Workers AI cannot be reached, Smart Listening falls back to the name-only rule below.
+The same model is also hosted by Cloudflare (`@cf/cloudflare/clef`), for when you do not have a GPU for it. There is one Clef choice to pick: enter your Cloudflare account ID and an API token with Workers AI permission instead of a server URL, and that is what runs it on Cloudflare — the endpoint is built from the account ID. Choose `clef`, or `clef-flash` for the smaller, cheaper model. Cloudflare lists Clef at $0.24 per million input tokens with zero data retention. Its speed and scores on Workers AI have not been measured for Smart Listening yet; the threshold is the one measured on the self-hosted weights, and `clef-flash` may need its own. In this mode, transcripts that contain the name, and speech inside the follow-up window, are sent to Cloudflare. If Workers AI cannot be reached, Smart Listening falls back to the name-only rule below.
 
 ## Jev (TypeSafe, cloud)
 
@@ -25,6 +21,10 @@ Transcripts that contain the name, and speech inside the follow-up window, are s
 ## OpenAI-compatible endpoint
 
 Any chat completions API: Ollama, vLLM, LM Studio, or a cloud provider. Enter the base URL (for example `http://192.168.1.20:11434/v1`), the model name and, if needed, an API key. The model is asked for a JSON answer with a confidence score. This is slower than a dedicated decision model and its scores are less well calibrated, so expect to tune the thresholds.
+
+## Decision model (Home Assistant AI task)
+
+A registered Home Assistant `ai_task` entity that can evaluate questions, for example one created through the Local OpenAI LLM integration from a decision model served by Halogen. The dropdown lists every registered decision model, the same way Smart Listening lists conversation agents for the target agent. There is no URL, model name or API key to enter: the integration that registered the entity owns the connection, and Smart Listening inherits it. Requests go through Home Assistant's own `ai_task.evaluate` service, so the same decision models configured elsewhere in Home Assistant do the gating. The thresholds are not measured for this backend yet; they start at Clef's values (0.5, and 0.8 for follow-ups) and should be tuned with the decision log on.
 
 ## Name only
 
@@ -38,7 +38,7 @@ Measured on 66 real transcripts from one home: 38 requests to the assistant, and
 | --- | --- | --- | --- |
 | Jev `jev-1.14.0` | 0.7 | 37 of 38 | 1 of 28 |
 | Jev `jev-1.14.0` | 0.6 | 38 of 38 | 2 of 28 |
-| Clef (self-hosted, NVFP4 build) | 0.5 | 34 of 38 | 1 of 28 |
+| Clef (local NVFP4 build) | 0.5 | 34 of 38 | 1 of 28 |
 
 On follow-ups, Jev accepted all 7 genuine follow-ups and none of the 5 unrelated lines, at any threshold from 0.5 to 0.8.
 

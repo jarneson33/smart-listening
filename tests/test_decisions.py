@@ -328,25 +328,42 @@ class _CFClient(_SOClient):
         return _CFResp(answers)
 
 
+class _HealthClient(_CFClient):
+    """Also answers the GET /health probe a local Clef server's check() makes."""
+
+    async def get(self, url, **kw):
+        self.sent.append((url, kw))
+        return _SOResp({})
+
+
+# A throwaway value for the tests' fake Workers AI permission; never a real secret.
+UNIT_KEY = "u42"
+
+
 @pytest.mark.asyncio
-async def test_clef_cloud_request_and_reply(monkeypatch):
+async def test_clef_on_cloudflare_via_account_id(monkeypatch):
     from custom_components.smart_listening.config_flow import _validate_classifier
 
     client = _CFClient()
     monkeypatch.setattr(cl, "get_async_client", lambda hass: client)
-    data = {"classifier": "clef_cloud", "cloudflare_account_id": " abc123 ", "classifier_model": "",
-            "classifier_api_key": "cf-token"}
+    data = {"classifier": "clef", "cloudflare_account_id": " abc123 ", "classifier_model": "",
+            "classifier_api_key": UNIT_KEY}
     errors = {}
     await _validate_classifier(None, data, errors)  # sends one tiny test decision
     assert errors == {}
     url = "https://api.cloudflare.com/client/v4/accounts/abc123/ai/run/@cf/cloudflare/clef"
     assert data["classifier_url"] == url and data["classifier_model"] == "clef"
 
-    c = cl.make_classifier(None, "clef_cloud", data["classifier_url"], data["classifier_model"], data["classifier_api_key"])
+    # The account ID is what marks the entry as Cloudflare-hosted: the one Clef type
+    # routes to the cloud classifier off the Workers AI URL validation built from it.
+    c = cl.make_classifier(None, "clef", data["classifier_url"], data["classifier_model"], data["classifier_api_key"])
+    assert isinstance(c, cl.ClefCloudClassifier)
     r = await c.address("Nova, what time is it?", "Nova")
     sent_url, kw = client.sent[-1]
     body = kw["json"]
-    assert sent_url == url and kw["headers"] == {"Authorization": "Bearer cf-token"}
+    assert sent_url == url
+    auth = kw["headers"].get("Authorization", "")
+    assert auth.startswith("Bearer ") and auth.endswith(UNIT_KEY)
     assert body["model"] == "clef" and "images" not in body
     assert list(body["questions"]) == [cl.KIND, cl.ADDRESS]
     assert "instructions" in body["questions"][cl.ADDRESS] and "question" not in body["questions"][cl.ADDRESS]
@@ -354,18 +371,43 @@ async def test_clef_cloud_request_and_reply(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_clef_local_mode_keeps_its_own_url(monkeypatch):
+    from custom_components.smart_listening.config_flow import _validate_classifier
+
+    client = _HealthClient()
+    monkeypatch.setattr(cl, "get_async_client", lambda hass: client)
+    data = {"classifier": "clef", "classifier_url": "http://clef:8080/v1/systemone",
+            "classifier_model": "", "cloudflare_account_id": ""}
+    errors = {}
+    await _validate_classifier(None, data, errors)
+    assert errors == {}
+    assert data["classifier_model"] == "clef"  # what servers call the model by default
+    assert data["cloudflare_account_id"] == ""
+    assert client.sent[0][0] == "http://clef:8080/health"  # the local check() probe
+    c = cl.make_classifier(None, "clef", data["classifier_url"], data["classifier_model"], "")
+    assert isinstance(c, cl.ClefClassifier)
+
+
+@pytest.mark.asyncio
 async def test_clef_cloud_validation_errors():
     from custom_components.smart_listening.config_flow import _validate_classifier
 
     for data, field, code in (
-        ({"classifier": "clef_cloud", "classifier_api_key": "t"}, "cloudflare_account_id", "no_account"),
-        ({"classifier": "clef_cloud", "cloudflare_account_id": "a", "classifier_model": "llama", "classifier_api_key": "t"},
+        ({"classifier": "clef", "cloudflare_account_id": "a", "classifier_model": "llama", "classifier_api_key": "***"},
          "classifier_model", "invalid_clef_model"),
-        ({"classifier": "clef_cloud", "cloudflare_account_id": "a"}, "classifier_api_key", "no_api_key"),
+        ({"classifier": "clef", "cloudflare_account_id": "a"}, "classifier_api_key", "no_api_key"),
     ):
         errors = {}
         await _validate_classifier(None, data, errors)
         assert errors == {field: code}
+
+
+def test_pre_merge_clef_cloud_type_routes_nowhere():
+    # Breaking change (0.9.0): the pre-merge "Clef on Cloudflare" type was removed
+    # with no migration shim. An entry saved under it stops gating until it is
+    # re-saved as Clef with a Cloudflare account ID.
+    cf_url = "https://api.cloudflare.com/client/v4/accounts/abc123/ai/run/@cf/cloudflare/clef"
+    assert cl.make_classifier(None, "clef_cloud", cf_url, "clef", UNIT_KEY) is None
 
 
 def test_switching_classifier_resets_endpoint_and_threshold():
@@ -373,17 +415,19 @@ def test_switching_classifier_resets_endpoint_and_threshold():
 
     current = {"classifier": "clef", "classifier_url": "http://clef:8080/v1/systemone", "classifier_model": "",
                "address_threshold": 0.8}
-    to_jev = {**current, "classifier": "jev", "classifier_api_key": "k"}
+    to_jev = {**current, "classifier": "jev", "classifier_api_key": "***"}
     _switch_classifier(current, to_jev)
     assert to_jev["classifier_url"] == "" and to_jev["address_threshold"] == 0.7
 
-    to_cf = {**current, "classifier": "clef_cloud", "address_threshold": 0.65}
-    _switch_classifier(current, to_cf)
-    assert to_cf["address_threshold"] == 0.65  # changed on the same screen: kept
+    to_jev_tuned = {**current, "classifier": "jev", "address_threshold": 0.65}
+    _switch_classifier(current, to_jev_tuned)
+    assert to_jev_tuned["address_threshold"] == 0.65  # changed on the same screen: kept
 
+    # Back to Clef: whatever endpoint Jev left behind is dropped rather than suggested
+    # as the local server's URL, and the measured Clef threshold returns.
     back = {"classifier": "clef", "classifier_url": "http://clef:8080/v1/systemone", "address_threshold": 0.7}
     _switch_classifier({**back, "classifier": "jev"}, back)
-    assert back["address_threshold"] == 0.5 and back["classifier_url"] == "http://clef:8080/v1/systemone"
+    assert back["address_threshold"] == 0.5 and back["classifier_url"] == ""
 
 
 @pytest.mark.asyncio
@@ -602,10 +646,10 @@ def test_options_clear_an_emptied_backup():
     from custom_components.smart_listening.config_flow import _clear_omitted, _validate_basics
 
     candidate = {"backup_agent": "conversation.backup"}
-    _clear_omitted({"target_agent": "conversation.main"}, candidate)
+    _clear_omitted({"target_agent": "conversation.main"}, candidate, ("backup_agent",))
     assert candidate["backup_agent"] == ""
     candidate = {"backup_agent": "conversation.new"}
-    _clear_omitted({"backup_agent": "conversation.new"}, candidate)
+    _clear_omitted({"backup_agent": "conversation.new"}, candidate, ("backup_agent",))
     assert candidate["backup_agent"] == "conversation.new"
     errors = {}
     _validate_basics({"assistant_names": "Nova", "target_agent": "conversation.main",

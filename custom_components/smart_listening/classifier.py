@@ -11,6 +11,7 @@ questions change, so keep them as they are. Jev has its own wording (see JevClas
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -20,8 +21,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import (
+    CLEF_CLOUD_BASE,
+    CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
-    CLASSIFIER_CLEF_CLOUD,
     CLASSIFIER_JEV,
     CLASSIFIER_OPENAI,
     CLASSIFIER_TIMEOUT,
@@ -125,6 +127,15 @@ class Classifier:
         raise NotImplementedError
 
 
+def _answer_probabilities(raw: dict[str, Any] | None) -> dict[str, dict[str, float]]:
+    """Turn a System One / ai_task "answers" mapping into per-choice probabilities."""
+    answers: dict[str, dict[str, float]] = {}
+    for k, v in (raw or {}).items():
+        # Choice answers carry "probabilities"; yes/no (noul) answers a single "noul".
+        answers[k] = v.get("probabilities") or ({"noul": v["noul"]} if "noul" in v else {})
+    return answers
+
+
 class SystemOneClassifier(Classifier):
     """A System One decision server: POST <url> with a state and choice questions."""
 
@@ -154,11 +165,7 @@ class SystemOneClassifier(Classifier):
         data = resp.json()
         if "answers" not in data and isinstance(data.get("result"), dict):
             data = data["result"]  # Cloudflare's REST API wraps replies in "result"
-        answers: dict[str, dict[str, float]] = {}
-        for k, v in (data.get("answers") or {}).items():
-            # Choice answers carry "probabilities"; yes/no (noul) answers a single "noul".
-            answers[k] = v.get("probabilities") or ({"noul": v["noul"]} if "noul" in v else {})
-        return answers
+        return _answer_probabilities(data.get("answers"))
 
 
 class ClefClassifier(SystemOneClassifier):
@@ -184,8 +191,9 @@ class ClefClassifier(SystemOneClassifier):
 
 class ClefCloudClassifier(SystemOneClassifier):
     """Clef on Cloudflare Workers AI. The URL holds the account id (built by the setup
-    screen) and the key is a Cloudflare API token with Workers AI access. Uses the
-    documented "instructions" field, which is what its default threshold was measured on."""
+    screen when a Cloudflare account ID is entered for the Clef classifier) and the key
+    is a Cloudflare API token with Workers AI access. Uses the documented "instructions"
+    field, which is what its default threshold was measured on."""
 
     def __init__(self, hass: HomeAssistant, url: str, model: str = "", api_key: str = "") -> None:
         super().__init__(hass, url, model or "clef", api_key)
@@ -201,6 +209,60 @@ class ClefCloudClassifier(SystemOneClassifier):
             timeout=CLASSIFIER_TIMEOUT,
         )
         resp.raise_for_status()
+
+
+class AITaskClassifier(SystemOneClassifier):
+    """A Home Assistant AI task decision entity (``ai_task.evaluate``), registered by an
+    integration such as Local OpenAI LLM ("Add decision model"). The entity carries its
+    own server, model and API key, so Smart Listening connects nowhere itself: it calls
+    the ``ai_task`` service and reads the answers back.
+
+    Sends the same request as self-hosted Clef above (the documented "instructions"
+    field, kind question first), so that backend's measured threshold carries over."""
+
+    def __init__(self, hass: HomeAssistant, entity_id: str) -> None:
+        super().__init__(hass, "", "")
+        self.entity_id = entity_id.strip()
+
+    async def _ask(
+        self, state: Any, questions: dict[str, Any], text_field: str | None = None
+    ) -> dict[str, dict[str, float]]:
+        # ai_task questions take "instructions" (and "criteria" for choices), never the
+        # older "question" field, so the text field is fixed rather than configurable.
+        qs: dict[str, Any] = {}
+        for k, q in questions.items():
+            qs[k] = {"type": q["type"], "instructions": q["question"]}
+            if q.get("criteria") is not None:
+                qs[k]["criteria"] = q["criteria"]
+        try:
+            async with asyncio.timeout(CLASSIFIER_TIMEOUT):
+                resp = await self.hass.services.async_call(
+                    "ai_task",
+                    "evaluate",
+                    {
+                        "task_name": "Smart Listening",
+                        "entity_id": self.entity_id,
+                        "state": state,
+                        "questions": qs,
+                    },
+                    blocking=True,
+                    return_response=True,
+                )
+        except TimeoutError as err:
+            raise TimeoutError(f"ai_task.evaluate timed out after {CLASSIFIER_TIMEOUT}s") from err
+        data = getattr(resp, "response", None)
+        if not isinstance(data, dict):
+            data = resp if isinstance(resp, dict) else {}
+        return _answer_probabilities(data.get("answers"))
+
+    async def check(self) -> None:
+        # There is no free endpoint that proves an entity can evaluate, so make one tiny
+        # decision (a few tokens) the same way Clef on Cloudflare does.
+        res = await self.ask("ok", {"ok": {"type": "noul", "question": "Is this a test?"}})
+        if "error" in res:
+            raise RuntimeError(res["error"])
+        if not (res.get("answers") or {}).get("ok"):
+            raise ValueError(f"{self.entity_id} returned no answer")
 
 
 class JevClassifier(SystemOneClassifier):
@@ -316,15 +378,26 @@ class OpenAIClassifier(Classifier):
 
 
 def make_classifier(
-    hass: HomeAssistant, kind: str, url: str, model: str, api_key: str, clef_field: str = "question"
+    hass: HomeAssistant,
+    kind: str,
+    url: str,
+    model: str,
+    api_key: str,
+    clef_field: str = "question",
+    entity_id: str = "",
 ) -> Classifier | None:
     """The configured backend, or None for name-only mode."""
     if kind == CLASSIFIER_CLEF:
+        # One Clef entry: a Workers AI URL -- built from the Cloudflare account ID
+        # entered on the setup screen -- means the same model hosted on Cloudflare;
+        # anything else is the local server.
+        if url.startswith(CLEF_CLOUD_BASE):
+            return ClefCloudClassifier(hass, url, model, api_key)
         return ClefClassifier(hass, url, model, api_key, clef_field)
-    if kind == CLASSIFIER_CLEF_CLOUD:
-        return ClefCloudClassifier(hass, url, model, api_key)
     if kind == CLASSIFIER_JEV:
         return JevClassifier(hass, url, model, api_key)
     if kind == CLASSIFIER_OPENAI:
         return OpenAIClassifier(hass, url, model, api_key)
+    if kind == CLASSIFIER_AI_TASK:
+        return AITaskClassifier(hass, entity_id)
     return None

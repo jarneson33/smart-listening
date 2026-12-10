@@ -25,6 +25,10 @@ CONF_CLASSIFIER_URL = "classifier_url"
 CONF_CLASSIFIER_MODEL = "classifier_model"
 CONF_CLASSIFIER_API_KEY = "classifier_api_key"
 CONF_CLASSIFIER_ACCOUNT = "cloudflare_account_id"
+# Registered decision model: an ai_task entity that can evaluate questions, registered by
+# an integration such as Local OpenAI LLM. Its server, model and API key are inherited
+# from that integration, so Smart Listening never connects anywhere itself.
+CONF_CLASSIFIER_ENTITY = "classifier_entity"
 # Self-hosted Clef: the request field that carries each question's text. New entries use
 # the documented "instructions"; entries without this option (made before 0.2.0) keep
 # "question", which their thresholds were tuned on. Clef scores the two differently.
@@ -37,17 +41,19 @@ CONF_DECISION_LOG = "decision_log"
 
 # Classifier backends
 CLASSIFIER_CLEF = "clef"
-CLASSIFIER_CLEF_CLOUD = "clef_cloud"
 CLASSIFIER_JEV = "jev"
 CLASSIFIER_OPENAI = "openai"
+CLASSIFIER_AI_TASK = "ai_task"
 CLASSIFIER_NAME_ONLY = "name_only"
-CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_CLEF_CLOUD, CLASSIFIER_JEV, CLASSIFIER_OPENAI, CLASSIFIER_NAME_ONLY]
+# Clef on Cloudflare is not a separate choice: there is one Clef entry, and entering a
+# Cloudflare account ID on it is what switches the backend to Workers AI.
+CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_JEV, CLASSIFIER_OPENAI, CLASSIFIER_AI_TASK, CLASSIFIER_NAME_ONLY]
 # Shown as the agent's device model.
 CLASSIFIER_DISPLAY_NAMES = {
     CLASSIFIER_CLEF: "Clef",
-    CLASSIFIER_CLEF_CLOUD: "Clef on Cloudflare",
     CLASSIFIER_JEV: "Jev",
     CLASSIFIER_OPENAI: "OpenAI-compatible",
+    CLASSIFIER_AI_TASK: "Decision model",
     CLASSIFIER_NAME_ONLY: "Name only",
 }
 
@@ -57,8 +63,11 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 JEV_MODEL = "jev-1.14.0"
 
 # Clef on Cloudflare Workers AI (same System One request body, wrapped in Cloudflare's
-# usual {"result": ...} reply). "clef" (27B) or "clef-flash" (9B).
-CLEF_CLOUD_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/run/@cf/cloudflare/{model}"
+# usual {"result": ...} reply). "clef" (27B) or "clef-flash" (9B). Entering a Cloudflare
+# account ID on the Clef classifier builds this URL; the prefix marks the entry as the
+# cloud-hosted one at runtime.
+CLEF_CLOUD_BASE = "https://api.cloudflare.com/client/v4/accounts/"
+CLEF_CLOUD_URL = CLEF_CLOUD_BASE + "{account}/ai/run/@cf/cloudflare/{model}"
 CLEF_CLOUD_MODEL = "clef"
 CLEF_CLOUD_MODELS = ("clef", "clef-flash")
 
@@ -66,10 +75,14 @@ CLEF_CLOUD_MODELS = ("clef", "clef-flash")
 CLASSIFIER_DEFAULTS = {
     # Self-hosted Clef with the documented "instructions" field, kind question first:
     # 34/38 requests, 1/28 named side talk at 0.5 (NVFP4 build of Cloudflare/clef).
+    # The same measured threshold applies to the same model on Cloudflare Workers AI.
     CLASSIFIER_CLEF: {"address_threshold": 0.5, CONF_CLEF_FIELD: "instructions"},
     CLASSIFIER_JEV: {"address_threshold": 0.7},
-    # The same model and field as self-hosted Clef above (not measured on Workers AI itself).
-    CLASSIFIER_CLEF_CLOUD: {"address_threshold": 0.5},
+    # Sends the same request as self-hosted Clef with the documented "instructions" field
+    # (kind question first), so it starts from that measured threshold. A threshold belongs
+    # to the wording and the model behind it: re-measure when the decision entity's model
+    # changes, and note that scores can shift slightly between transports.
+    CLASSIFIER_AI_TASK: {"address_threshold": 0.5},
 }
 
 DEFAULTS = {
@@ -86,6 +99,7 @@ DEFAULTS = {
     CONF_CLASSIFIER_MODEL: "",
     CONF_CLASSIFIER_API_KEY: "",
     CONF_CLASSIFIER_ACCOUNT: "",
+    CONF_CLASSIFIER_ENTITY: "",
     # Classifier probability that the speech is a request for the assistant.
     CONF_ADDRESS_THRESHOLD: 0.8,
     # Lower bar when the device's wake word model also heard the name.

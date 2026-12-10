@@ -19,7 +19,7 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Stop Means Stop**: "Stop.", "Shut up." or "Never mind." in a follow-up ends the conversation with no reply
 - ✅ **Short Commands Always Work**: "Nova, stop", "Nova, louder" and similar are answered without a model call
 - ✅ **Honest LEDs**: The thinking ring lights only once a request has been accepted, so the device stays dark while it ignores the TV
-- ✅ **Choice of Classifier**: Clef (self-hosted or on Cloudflare), Jev (TypeSafe cloud), any OpenAI-compatible endpoint, or no model at all
+- ✅ **Choice of Classifier**: Clef (local server or Cloudflare Workers AI), Jev (TypeSafe cloud), a Home Assistant decision model, any OpenAI-compatible endpoint, or no model at all
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
 - ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
@@ -161,7 +161,7 @@ With the switch on:
 Open **Smart Listening → Configure** on the agent to change any setting. Changes apply straight away, without a restart. The full reference lives in the docs:
 
 - **[Configuration reference](docs/configuration.md)** — every setting and its default, plus how to tune the thresholds
-- **[Classifiers](docs/classifiers.md)** — the classifier options (self-hosted Clef, Clef on Cloudflare, Jev, any OpenAI-compatible endpoint, name only) and measured comparisons
+- **[Classifiers](docs/classifiers.md)** — the classifier options (Clef, local or on Cloudflare Workers AI, Jev, a Home Assistant decision model, any OpenAI-compatible endpoint, name only) and measured comparisons
 
 ## When the conversation agent is down
 
@@ -198,7 +198,7 @@ Keep announcements (Smart Announcements, doorbells, automations) for anything th
 
 Smart Listening changes what your devices send off the device:
 - **Every unmuted device transcribes all the speech it hears**, not just requests. Transcripts come from your speech-to-text engine: use a local one if that matters to you, and mute devices in rooms where you do not want this
-- **Transcripts that contain the name**, and speech shortly after a reply, go to the classifier. With self-hosted Clef or a local model they stay on your network; with Clef on Cloudflare, Jev or a cloud endpoint they do not
+- **Transcripts that contain the name**, and speech shortly after a reply, go to the classifier. With a local Clef server or a local decision model they stay on your network; with Clef on Cloudflare Workers AI, Jev or a cloud endpoint they do not
 - **Ignored speech is not stored** in Home Assistant: no reply and no chat history
 - **The decision log stores transcripts** of everything judged. It is off by default; delete `config/smart_listening/decisions.jsonl` when you have finished tuning
 
