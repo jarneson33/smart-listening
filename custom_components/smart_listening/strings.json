@@ -15,40 +15,22 @@
           "classifier": "How overheard speech is judged when it contains the name or follows a reply."
         }
       },
-      "connection": {
-        "title": "Classifier connection",
-        "description": "How does the {classifier} classifier reach its model?",
-        "data": {
-          "classifier_connection": "Connection"
-        },
-        "data_description": {
-          "classifier_connection": "A registered decision model is an AI task entity, added by an integration such as Local OpenAI LLM, that answers the questions itself -- Smart Listening never connects anywhere. Enter the connection manually to give Smart Listening a URL (and model or API key) of its own."
-        }
-      },
-      "entity": {
-        "title": "Decision model",
-        "description": "Choose the decision model that answers the {classifier} classifier's questions.",
-        "data": {
-          "classifier_entity": "Decision model"
-        },
-        "data_description": {
-          "classifier_entity": "An AI task entity that evaluates questions, registered by an integration such as Local OpenAI LLM. Its server, model and API key are used as configured there."
-        }
-      },
-      "endpoint": {
-        "title": "Connection details",
-        "description": "Manual connection details for the {classifier} classifier.",
+      "classifier": {
+        "title": "Classifier settings",
+        "description": "Settings for the {classifier} classifier.",
         "data": {
           "classifier_url": "URL",
           "classifier_model": "Model",
           "classifier_api_key": "API key",
-          "cloudflare_account_id": "Cloudflare account ID"
+          "cloudflare_account_id": "Cloudflare account ID",
+          "classifier_entity": "Decision model"
         },
         "data_description": {
           "classifier_url": "Clef: the full decision endpoint, for example http://192.168.1.20:8080/v1/systemone. Jev: leave as is. OpenAI-compatible: the base URL, for example http://192.168.1.20:11434/v1.",
           "classifier_model": "Model name as the server knows it. Self-hosted Clef: clef, or the name your server uses (Cloudflare/clef on SGLang). Clef on Cloudflare: clef, or clef-flash for the smaller, cheaper model. Jev: a pinned version such as jev-1.14.0 keeps answers stable; jev-latest changes with each release.",
           "classifier_api_key": "Jev: the key from the TypeSafe console. Clef on Cloudflare: an API token with Workers AI permission. Leave empty for local servers that do not need one.",
-          "cloudflare_account_id": "Clef on Cloudflare: your account ID, shown in the Cloudflare dashboard under Workers AI."
+          "cloudflare_account_id": "Clef on Cloudflare: your account ID, shown in the Cloudflare dashboard under Workers AI.",
+          "classifier_entity": "An AI task entity that evaluates questions, registered by an integration such as Local OpenAI LLM. Its server, model and API key are used as configured there."
         }
       }
     },
@@ -61,7 +43,11 @@
       "no_api_key": "Enter the API key.",
       "no_account": "Enter your Cloudflare account ID.",
       "invalid_clef_model": "Enter clef or clef-flash.",
+      "no_entity": "Choose a decision model.",
       "not_a_decision_model": "That entity cannot evaluate questions. Choose a registered decision model, for example one added through the Local OpenAI LLM integration."
+    },
+    "abort": {
+      "no_decision_models": "No decision models are registered yet. Add one through an integration such as Local OpenAI LLM, then start again."
     }
   },
   "options": {
@@ -99,40 +85,22 @@
           "decision_log": "Write every decision and its transcript to smart_listening/decisions.jsonl in the config folder. This records what people in the home say."
         }
       },
-      "connection": {
-        "title": "Classifier connection",
-        "description": "How does the {classifier} classifier reach its model?",
-        "data": {
-          "classifier_connection": "Connection"
-        },
-        "data_description": {
-          "classifier_connection": "A registered decision model is an AI task entity, added by an integration such as Local OpenAI LLM, that answers the questions itself -- Smart Listening never connects anywhere. Enter the connection manually to give Smart Listening a URL (and model or API key) of its own."
-        }
-      },
-      "entity": {
-        "title": "Decision model",
-        "description": "Choose the decision model that answers the {classifier} classifier's questions.",
-        "data": {
-          "classifier_entity": "Decision model"
-        },
-        "data_description": {
-          "classifier_entity": "An AI task entity that evaluates questions, registered by an integration such as Local OpenAI LLM. Its server, model and API key are used as configured there."
-        }
-      },
-      "endpoint": {
-        "title": "Connection details",
-        "description": "Manual connection details for the {classifier} classifier.",
+      "classifier": {
+        "title": "Classifier settings",
+        "description": "Settings for the {classifier} classifier. Only the settings this classifier needs are shown; a decision model uses the server, model and API key configured on the integration that registered it.",
         "data": {
           "classifier_url": "URL",
           "classifier_model": "Model",
           "classifier_api_key": "API key",
-          "cloudflare_account_id": "Cloudflare account ID"
+          "cloudflare_account_id": "Cloudflare account ID",
+          "classifier_entity": "Decision model"
         },
         "data_description": {
           "classifier_url": "Clef: the full decision endpoint, for example http://192.168.1.20:8080/v1/systemone. Jev: leave as is. OpenAI-compatible: the base URL, for example http://192.168.1.20:11434/v1.",
           "classifier_model": "Model name as the server knows it. Self-hosted Clef: clef, or the name your server uses (Cloudflare/clef on SGLang). Clef on Cloudflare: clef, or clef-flash for the smaller, cheaper model. Jev: a pinned version such as jev-1.14.0 keeps answers stable; jev-latest changes with each release.",
           "classifier_api_key": "Jev: the key from the TypeSafe console. Clef on Cloudflare: an API token with Workers AI permission. Leave empty for local servers that do not need one.",
-          "cloudflare_account_id": "Clef on Cloudflare: your account ID, shown in the Cloudflare dashboard under Workers AI."
+          "cloudflare_account_id": "Clef on Cloudflare: your account ID, shown in the Cloudflare dashboard under Workers AI.",
+          "classifier_entity": "An AI task entity that evaluates questions, registered by an integration such as Local OpenAI LLM. Its server, model and API key are used as configured there."
         }
       }
     },
@@ -146,7 +114,11 @@
       "no_account": "Enter your Cloudflare account ID.",
       "invalid_clef_model": "Enter clef or clef-flash.",
       "backup_is_self": "Choose a different agent: a Smart Listening agent cannot be its own backup.",
+      "no_entity": "Choose a decision model.",
       "not_a_decision_model": "That entity cannot evaluate questions. Choose a registered decision model, for example one added through the Local OpenAI LLM integration."
+    },
+    "abort": {
+      "no_decision_models": "No decision model entities are registered. Add one from an integration such as Local OpenAI LLM, then open the Smart Listening options again."
     }
   },
   "selector": {
@@ -156,13 +128,8 @@
         "clef_cloud": "Clef on Cloudflare Workers AI (needs an account ID and API token)",
         "jev": "Jev (TypeSafe's hosted System One model, needs an API key)",
         "openai": "OpenAI-compatible endpoint (Ollama, vLLM, LM Studio or a cloud API)",
+        "ai_task": "Decision model (a registered Home Assistant AI task entity, for example from Local OpenAI LLM)",
         "name_only": "Name only (no classifier: answer when the name is among the first words)"
-      }
-    },
-    "connection": {
-      "options": {
-        "manual": "Enter the connection details manually",
-        "decision_model": "Use a registered decision model (an AI task entity, for example from Local OpenAI LLM)"
       }
     }
   },

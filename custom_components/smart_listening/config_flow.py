@@ -12,7 +12,6 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
-from homeassistant.data_entry_flow import FlowHandler
 from homeassistant.helpers import selector
 
 try:  # ai_task is a core building block (Home Assistant 2026.11+); its entities that can
@@ -25,6 +24,7 @@ except ImportError:  # older Home Assistant: the constant's known value
 
 from .classifier import make_classifier
 from .const import (
+    CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
     CLASSIFIER_CLEF_CLOUD,
     CLASSIFIER_DEFAULTS,
@@ -55,7 +55,6 @@ from .const import (
     CONF_NAMES,
     CONF_TARGET_AGENT,
     CONF_WAKE_WORD_THRESHOLD,
-    DECISION_MODEL_CAPABLE,
     DEFAULTS,
     DOMAIN,
     JEV_MODEL,
@@ -106,34 +105,6 @@ def _decision_models(hass) -> list[dict[str, str]]:
     ]
 
 
-# Where a Clef-family classifier gets its connection from. A decision model is an
-# optional registered ai_task entity that answers the questions instead of a manually
-# entered endpoint; "manual" keeps the usual URL / model / key fields.
-CONNECTION_MANUAL = "manual"
-CONNECTION_DECISION_MODEL = "decision_model"
-CONF_CONNECTION = "classifier_connection"
-
-
-def _connection_selector(options: list[str]) -> selector.SelectSelector:
-    return selector.SelectSelector(
-        selector.SelectSelectorConfig(
-            options=options, translation_key="connection", mode=selector.SelectSelectorMode.LIST
-        )
-    )
-
-
-def _connection_options(hass, stored_entity: str = "") -> list[str]:
-    """The connection choices actually offered for this setup.
-
-    The decision-model choice only appears when at least one capable entity is
-    registered (or one is already stored, so an entry is never stranded without its
-    connection)."""
-    options = [CONNECTION_MANUAL]
-    if stored_entity or _decision_models(hass):
-        options.append(CONNECTION_DECISION_MODEL)
-    return options
-
-
 def _validate_basics(data: dict[str, Any], errors: dict[str, str]) -> None:
     if not parse_names(data.get(CONF_NAMES)):
         errors[CONF_NAMES] = "no_names"
@@ -150,36 +121,29 @@ def _clear_omitted(user_input: dict[str, Any], candidate: dict[str, Any], keys: 
             candidate[key] = ""
 
 
-def _entity_fields(hass, stored: str = "") -> tuple[dict[Any, Any], dict[str, Any]]:
-    """The decision-model picker step: one dropdown of the registered ai_task entities.
-
-    The entity's integration owns its server, model and key, so there is nothing
-    else to configure. ``stored`` keeps an entry's current pick visible even while the
-    entity is unavailable, so reopening the step never loses the selection."""
-    options = _decision_models(hass)
-    if stored and stored not in [option["value"] for option in options]:
-        options.append({"value": stored, "label": stored})
-    return (
-        {
-            vol.Required(CONF_CLASSIFIER_ENTITY): selector.SelectSelector(
-                selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.DROPDOWN)
-            )
-        },
-        {CONF_CLASSIFIER_ENTITY: stored},
-    )
-
-
 def _classifier_fields(
     kind: str, hass, prefilled: dict[str, Any] | None = None
 ) -> tuple[dict[Any, Any], dict[str, Any]]:
-    """The endpoint settings a manually connected classifier backend needs, as
-    (schema fields, suggestions).
+    """The endpoint settings one classifier backend needs, as (schema fields, suggestions).
 
-    Only the selected backend's fields are ever shown: a direct HTTP backend (Clef,
-    Jev, Clef on Cloudflare, OpenAI-compatible) is given its URL, model and key here.
+    Only the selected backend's fields are ever shown: a direct HTTP backend (Clef, Jev,
+    Clef on Cloudflare, OpenAI-compatible) is given its URL, model and key here, while
+    the decision-model backend only picks the registered ai_task entity -- that entity's
+    integration owns the server, model and key, so there is nothing else to configure.
     ``prefilled`` seeds the suggestions with an entry's stored values (options flow);
     the setup flow passes nothing and gets each backend's defaults instead."""
     prefilled = prefilled or {}
+    if kind == CLASSIFIER_AI_TASK:
+        return (
+            {
+                vol.Required(CONF_CLASSIFIER_ENTITY): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=_decision_models(hass), mode=selector.SelectSelectorMode.DROPDOWN
+                    )
+                )
+            },
+            {CONF_CLASSIFIER_ENTITY: prefilled.get(CONF_CLASSIFIER_ENTITY, "")},
+        )
     if kind == CLASSIFIER_JEV:
         return (
             {
@@ -233,54 +197,46 @@ def _classifier_fields(
 
 
 async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str]) -> None:
-    """Check the classifier settings and probe the connection that will actually be used.
-
-    A stored decision model (a registered ai_task entity with the evaluate feature)
-    answers a Clef-family backend's questions instead of its endpoint: the registering
-    integration owns the server, model and key, so those fields are cleared rather than
-    validated. Every other setup is checked as a manual connection."""
     kind = data.get(CONF_CLASSIFIER, CLASSIFIER_NAME_ONLY)
     if kind == CLASSIFIER_NAME_ONLY:
         return
-    entity = data.get(CONF_CLASSIFIER_ENTITY, "").strip()
-    if entity and kind in DECISION_MODEL_CAPABLE:
-        state = hass.states.get(entity)
-        if state is None or not state.attributes.get("supported_features", 0) & _EVALUATE_FEATURE:
-            errors[CONF_CLASSIFIER_ENTITY] = "not_a_decision_model"
+    if kind == CLASSIFIER_CLEF_CLOUD:
+        account = data.get(CONF_CLASSIFIER_ACCOUNT, "").strip()
+        model = data.get(CONF_CLASSIFIER_MODEL, "").strip() or CLEF_CLOUD_MODEL
+        if not account:
+            errors[CONF_CLASSIFIER_ACCOUNT] = "no_account"
             return
-        data[CONF_CLASSIFIER_ENTITY] = entity
-        # The entity brings its own connection; never keep endpoint details around unused.
-        for key in (
-            CONF_CLASSIFIER_URL,
-            CONF_CLASSIFIER_MODEL,
-            CONF_CLASSIFIER_API_KEY,
-            CONF_CLASSIFIER_ACCOUNT,
-        ):
-            data[key] = ""
-    else:
-        data[CONF_CLASSIFIER_ENTITY] = ""  # manual connection (or a type that cannot carry one)
-        if kind == CLASSIFIER_CLEF_CLOUD:
-            account = data.get(CONF_CLASSIFIER_ACCOUNT, "").strip()
-            model = data.get(CONF_CLASSIFIER_MODEL, "").strip() or CLEF_CLOUD_MODEL
-            if not account:
-                errors[CONF_CLASSIFIER_ACCOUNT] = "no_account"
-                return
-            if model not in CLEF_CLOUD_MODELS:
-                errors[CONF_CLASSIFIER_MODEL] = "invalid_clef_model"
-                return
-            if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
-                errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
-                return
-            data[CONF_CLASSIFIER_ACCOUNT] = account
-            data[CONF_CLASSIFIER_MODEL] = model
-            data[CONF_CLASSIFIER_URL] = CLEF_CLOUD_URL.format(account=account, model=model)
-        if kind == CLASSIFIER_JEV:
-            data.setdefault(CONF_CLASSIFIER_URL, "")
-            data[CONF_CLASSIFIER_URL] = data[CONF_CLASSIFIER_URL] or JEV_URL
-            data[CONF_CLASSIFIER_MODEL] = data.get(CONF_CLASSIFIER_MODEL) or JEV_MODEL
-            if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
-                errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
-                return
+        if model not in CLEF_CLOUD_MODELS:
+            errors[CONF_CLASSIFIER_MODEL] = "invalid_clef_model"
+            return
+        if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
+            errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
+            return
+        data[CONF_CLASSIFIER_ACCOUNT] = account
+        data[CONF_CLASSIFIER_MODEL] = model
+        data[CONF_CLASSIFIER_URL] = CLEF_CLOUD_URL.format(account=account, model=model)
+    if kind == CLASSIFIER_JEV:
+        data.setdefault(CONF_CLASSIFIER_URL, "")
+        data[CONF_CLASSIFIER_URL] = data[CONF_CLASSIFIER_URL] or JEV_URL
+        data[CONF_CLASSIFIER_MODEL] = data.get(CONF_CLASSIFIER_MODEL) or JEV_MODEL
+        if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
+            errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
+            return
+    if kind == CLASSIFIER_AI_TASK:
+        # A registered decision model: the integration that registered the entity owns the
+        # server, model and key, so there is no URL to check -- only that the entity
+        # exists and can evaluate questions.
+        entity = data.get(CONF_CLASSIFIER_ENTITY, "").strip()
+        state = hass.states.get(entity) if entity else None
+        if not entity:
+            errors[CONF_CLASSIFIER_ENTITY] = "no_entity"
+        elif state is None or not state.attributes.get("supported_features", 0) & _EVALUATE_FEATURE:
+            errors[CONF_CLASSIFIER_ENTITY] = "not_a_decision_model"
+        else:
+            data[CONF_CLASSIFIER_ENTITY] = entity
+        if errors:
+            return
+    if kind != CLASSIFIER_AI_TASK:
         if not data.get(CONF_CLASSIFIER_URL, "").startswith(("http://", "https://")):
             errors[CONF_CLASSIFIER_URL] = "invalid_url"
             return
@@ -304,18 +260,24 @@ async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str
 
 def _switch_classifier(current: dict[str, Any], candidate: dict[str, Any]) -> None:
     """When the options change to a different classifier, drop the old one's endpoint
-    (Jev and Clef on Cloudflare fill in their own), drop a stored decision model when
-    the new type cannot carry one, and use the new one's measured request threshold,
-    unless that threshold was changed on the same screen."""
+    (Jev and Clef on Cloudflare fill in their own; the decision model inherits its
+    connection from the integration that registered it) and use the new one's measured
+    request threshold, unless that threshold was changed on the same screen."""
     kind = candidate[CONF_CLASSIFIER]
     if kind == current[CONF_CLASSIFIER]:
         return
-    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF_CLOUD):
-        for key in (CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL):
+    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF_CLOUD, CLASSIFIER_AI_TASK):
+        keys = [CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL]
+        if kind == CLASSIFIER_AI_TASK:
+            keys.append(CONF_CLASSIFIER_API_KEY)  # never used: the entity brings its own
+        for key in keys:
             if candidate.get(key) == current.get(key):
                 candidate[key] = ""
-    if kind not in DECISION_MODEL_CAPABLE:
-        candidate[CONF_CLASSIFIER_ENTITY] = ""  # this type cannot carry a decision model
+    if (
+        current[CONF_CLASSIFIER] == CLASSIFIER_AI_TASK
+        and candidate.get(CONF_CLASSIFIER_ENTITY) == current.get(CONF_CLASSIFIER_ENTITY)
+    ):
+        candidate[CONF_CLASSIFIER_ENTITY] = ""  # leaving the decision-model backend
     defaults = CLASSIFIER_DEFAULTS.get(kind, {})
     if candidate[CONF_ADDRESS_THRESHOLD] == current[CONF_ADDRESS_THRESHOLD]:
         candidate[CONF_ADDRESS_THRESHOLD] = defaults.get(CONF_ADDRESS_THRESHOLD, DEFAULTS[CONF_ADDRESS_THRESHOLD])
@@ -324,86 +286,7 @@ def _switch_classifier(current: dict[str, Any], candidate: dict[str, Any]) -> No
             candidate[key] = value
 
 
-class _ClassifierSteps(FlowHandler):
-    """The classifier connection steps shared by both flows.
-
-    After the backend type is chosen, a Clef-family type asks where its connection
-    comes from -- a registered decision model, or manual details -- while Jev and the
-    OpenAI-compatible backend go straight to their endpoint fields (their question
-    shapes cannot travel through an ai_task entity). The two flows differ only in
-    ``_commit``, which stores the finished settings."""
-
-    hass: Any
-    config_entry: Any
-
-    def _commit(self, candidate: dict[str, Any]) -> ConfigFlowResult:  # pragma: no cover
-        raise NotImplementedError
-
-    async def async_step_connection(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            if user_input.get(CONF_CONNECTION) == CONNECTION_DECISION_MODEL:
-                return await self.async_step_entity()
-            # Manual: never route through a decision model stored from before.
-            self._data = {**self._data, CONF_CLASSIFIER_ENTITY: ""}
-            return await self.async_step_endpoint()
-        stored = self._data.get(CONF_CLASSIFIER_ENTITY, "")
-        return self.async_show_form(
-            step_id="connection",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(
-                    {vol.Required(CONF_CONNECTION): _connection_selector(_connection_options(self.hass, stored))}
-                ),
-                {CONF_CONNECTION: CONNECTION_DECISION_MODEL if stored else CONNECTION_MANUAL},
-            ),
-            description_placeholders={"classifier": self._data[CONF_CLASSIFIER]},
-            errors=errors,
-        )
-
-    async def async_step_entity(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            candidate = {**self._data, **user_input}
-            await _validate_classifier(self.hass, candidate, errors)
-            if not errors:
-                return self._commit(candidate)
-        fields, suggested = _entity_fields(self.hass, self._data.get(CONF_CLASSIFIER_ENTITY, ""))
-        return self.async_show_form(
-            step_id="entity",
-            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), {**suggested, **(user_input or {})}),
-            description_placeholders={"classifier": self._data[CONF_CLASSIFIER]},
-            errors=errors,
-        )
-
-    async def async_step_endpoint(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        errors: dict[str, str] = {}
-        kind = self._data[CONF_CLASSIFIER]
-        if user_input is not None:
-            candidate = {**self._data, **user_input}
-            _clear_omitted(
-                user_input,
-                candidate,
-                (
-                    CONF_CLASSIFIER_URL,
-                    CONF_CLASSIFIER_ACCOUNT,
-                    CONF_CLASSIFIER_MODEL,
-                    CONF_CLASSIFIER_API_KEY,
-                    CONF_CLASSIFIER_ENTITY,  # a manual connection never keeps a stored entity
-                ),
-            )
-            await _validate_classifier(self.hass, candidate, errors)
-            if not errors:
-                return self._commit(candidate)
-        fields, suggested = _classifier_fields(kind, self.hass, prefilled=self._data)
-        return self.async_show_form(
-            step_id="endpoint",
-            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), {**suggested, **(user_input or {})}),
-            description_placeholders={"classifier": kind},
-            errors=errors,
-        )
-
-
-class SmartListeningConfigFlow(_ClassifierSteps, ConfigFlow, domain=DOMAIN):
+class SmartListeningConfigFlow(ConfigFlow, domain=DOMAIN):
     """Add a Smart Listening agent."""
 
     VERSION = 1
@@ -422,12 +305,9 @@ class SmartListeningConfigFlow(_ClassifierSteps, ConfigFlow, domain=DOMAIN):
             _validate_basics(user_input, errors)
             if not errors:
                 self._data = {**DEFAULTS, **user_input}
-                kind = user_input[CONF_CLASSIFIER]
-                if kind == CLASSIFIER_NAME_ONLY:
-                    return self._commit(self._data)
-                if kind in DECISION_MODEL_CAPABLE:
-                    return await self.async_step_connection()
-                return await self.async_step_endpoint()
+                if user_input[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
+                    return self._create()
+                return await self.async_step_classifier()
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -443,21 +323,39 @@ class SmartListeningConfigFlow(_ClassifierSteps, ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    def _commit(self, candidate: dict[str, Any]) -> ConfigFlowResult:
-        self._data = candidate
+    async def async_step_classifier(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        kind = self._data[CONF_CLASSIFIER]
+        if user_input is not None:
+            candidate = {**self._data, **user_input}
+            await _validate_classifier(self.hass, candidate, errors)
+            if not errors:
+                self._data = candidate
+                return self._create()
+        if kind == CLASSIFIER_AI_TASK and not _decision_models(self.hass):
+            return self.async_abort(reason="no_decision_models")
+        fields, suggested = _classifier_fields(kind, self.hass)
+        return self.async_show_form(
+            step_id="classifier",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), {**suggested, **(user_input or {})}),
+            description_placeholders={"classifier": kind},
+            errors=errors,
+        )
+
+    def _create(self) -> ConfigFlowResult:
         self._data.update(CLASSIFIER_DEFAULTS.get(self._data[CONF_CLASSIFIER], {}))
         title = parse_names(self._data[CONF_NAMES])[0]
         self._data[CONF_NAMES] = ", ".join(parse_names(self._data[CONF_NAMES]))
         return self.async_create_entry(title=title, data={}, options=self._data)
 
 
-class SmartListeningOptionsFlow(_ClassifierSteps, OptionsFlow):
+class SmartListeningOptionsFlow(OptionsFlow):
     """Change an agent's settings (the entry reloads; no restart needed).
 
-    The steps mirror the setup flow: the general settings first, then -- for a
-    Clef-family classifier -- where its connection comes from, then only that
-    connection's own fields. A decision model's server, model and key belong to the
-    integration that registered it, so its step is just the entity picker."""
+    Two steps, like the setup flow: the general settings first, then only the endpoint
+    settings the chosen classifier actually needs. A decision model inherits its server,
+    model and key from the integration that registered it, so that step is just the
+    entity picker -- no URL or API key anywhere."""
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
@@ -471,13 +369,10 @@ class SmartListeningOptionsFlow(_ClassifierSteps, OptionsFlow):
             _switch_classifier(current, candidate)
             _validate_basics(candidate, errors)
             if not errors:
-                kind = candidate[CONF_CLASSIFIER]
-                if kind == CLASSIFIER_NAME_ONLY:
-                    return self._commit(candidate)
+                if candidate[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
+                    return self._finish(candidate)
                 self._data = candidate
-                if kind in DECISION_MODEL_CAPABLE:
-                    return await self.async_step_connection()
-                return await self.async_step_endpoint()
+                return await self.async_step_classifier()
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
@@ -506,6 +401,35 @@ class SmartListeningOptionsFlow(_ClassifierSteps, OptionsFlow):
             errors=errors,
         )
 
-    def _commit(self, candidate: dict[str, Any]) -> ConfigFlowResult:
+    async def async_step_classifier(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        kind = self._data[CONF_CLASSIFIER]
+        if user_input is not None:
+            candidate = {**self._data, **user_input}
+            _clear_omitted(
+                user_input,
+                candidate,
+                (
+                    CONF_CLASSIFIER_URL,
+                    CONF_CLASSIFIER_ACCOUNT,
+                    CONF_CLASSIFIER_MODEL,
+                    CONF_CLASSIFIER_API_KEY,
+                    CONF_CLASSIFIER_ENTITY,
+                ),
+            )
+            await _validate_classifier(self.hass, candidate, errors)
+            if not errors:
+                return self._finish(candidate)
+        if kind == CLASSIFIER_AI_TASK and not _decision_models(self.hass):
+            return self.async_abort(reason="no_decision_models")
+        fields, suggested = _classifier_fields(kind, self.hass, prefilled=self._data)
+        return self.async_show_form(
+            step_id="classifier",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), {**suggested, **(user_input or {})}),
+            description_placeholders={"classifier": kind},
+            errors=errors,
+        )
+
+    def _finish(self, candidate: dict[str, Any]) -> ConfigFlowResult:
         candidate[CONF_NAMES] = ", ".join(parse_names(candidate[CONF_NAMES]))
         return self.async_create_entry(data=candidate)

@@ -21,12 +21,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.httpx_client import get_async_client
 
 from .const import (
+    CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
     CLASSIFIER_CLEF_CLOUD,
     CLASSIFIER_JEV,
     CLASSIFIER_OPENAI,
     CLASSIFIER_TIMEOUT,
-    DECISION_MODEL_CAPABLE,
     JEV_MODEL,
     JEV_URL,
 )
@@ -211,14 +211,13 @@ class ClefCloudClassifier(SystemOneClassifier):
 
 
 class AITaskClassifier(SystemOneClassifier):
-    """A Clef-family classifier whose questions travel through a registered decision
-    model (``ai_task.evaluate``) instead of a manually entered endpoint. The entity --
-    registered by an integration such as Local OpenAI LLM ("Add decision model") --
-    carries its own server, model and API key, so Smart Listening connects nowhere
-    itself: it calls the ``ai_task`` service and reads the answers back.
+    """A Home Assistant AI task decision entity (``ai_task.evaluate``), registered by an
+    integration such as Local OpenAI LLM ("Add decision model"). The entity carries its
+    own server, model and API key, so Smart Listening connects nowhere itself: it calls
+    the ``ai_task`` service and reads the answers back.
 
-    Sends the same request as self-hosted Clef (the documented "instructions" field,
-    kind question first), so that backend's measured threshold carries over."""
+    Sends the same request as self-hosted Clef above (the documented "instructions"
+    field, kind question first), so that backend's measured threshold carries over."""
 
     def __init__(self, hass: HomeAssistant, entity_id: str) -> None:
         super().__init__(hass, "", "")
@@ -386,13 +385,7 @@ def make_classifier(
     clef_field: str = "question",
     entity_id: str = "",
 ) -> Classifier | None:
-    """The configured backend, or None for name-only mode.
-
-    A non-empty ``entity_id`` routes a Clef-family backend's questions through that
-    registered decision model instead of its endpoint; other backends cannot carry an
-    entity (ai_task rejects their question shapes), so it is ignored for them."""
-    if entity_id and kind in DECISION_MODEL_CAPABLE:
-        return AITaskClassifier(hass, entity_id)
+    """The configured backend, or None for name-only mode."""
     if kind == CLASSIFIER_CLEF:
         return ClefClassifier(hass, url, model, api_key, clef_field)
     if kind == CLASSIFIER_CLEF_CLOUD:
@@ -401,4 +394,6 @@ def make_classifier(
         return JevClassifier(hass, url, model, api_key)
     if kind == CLASSIFIER_OPENAI:
         return OpenAIClassifier(hass, url, model, api_key)
+    if kind == CLASSIFIER_AI_TASK:
+        return AITaskClassifier(hass, entity_id)
     return None
