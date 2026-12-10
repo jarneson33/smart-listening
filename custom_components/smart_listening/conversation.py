@@ -55,6 +55,7 @@ from .const import (
     CONF_PREFER_LOCAL,
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_API_KEY,
+    CONF_CLASSIFIER_ENTITY,
     CONF_CLASSIFIER_MODEL,
     CONF_CLEF_FIELD,
     CONF_CLASSIFIER_URL,
@@ -352,6 +353,7 @@ class SmartListeningAgent(conversation.ConversationEntity):
             opts[CONF_CLASSIFIER_MODEL],
             opts[CONF_CLASSIFIER_API_KEY],
             opts.get(CONF_CLEF_FIELD, "question"),
+            opts.get(CONF_CLASSIFIER_ENTITY, ""),
         )
         self._classifier = None
         self._attr_unique_id = entry.entry_id

@@ -26,6 +26,10 @@ Transcripts that contain the name, and speech inside the follow-up window, are s
 
 Any chat completions API: Ollama, vLLM, LM Studio, or a cloud provider. Enter the base URL (for example `http://192.168.1.20:11434/v1`), the model name and, if needed, an API key. The model is asked for a JSON answer with a confidence score. This is slower than a dedicated decision model and its scores are less well calibrated, so expect to tune the thresholds.
 
+## Decision model (Home Assistant AI task)
+
+A registered Home Assistant `ai_task` entity that can evaluate questions, for example one created through the Local OpenAI LLM integration from a decision model served by Halogen. The dropdown lists every registered decision model, the same way Smart Listening lists conversation agents for the target agent. There is no URL, model name or API key to enter: the integration that registered the entity owns the connection, and Smart Listening inherits it. Requests go through Home Assistant's own `ai_task.evaluate` service, so the same decision models configured elsewhere in Home Assistant do the gating. The thresholds are not measured for this backend yet; they start at Clef's values (0.5, and 0.8 for follow-ups) and should be tuned with the decision log on.
+
 ## Name only
 
 No model. Speech is answered when the name is among its first three words. There are no follow-ups. This is the simplest option, and it still ignores everything that does not start with the name.

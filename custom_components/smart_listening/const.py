@@ -25,6 +25,10 @@ CONF_CLASSIFIER_URL = "classifier_url"
 CONF_CLASSIFIER_MODEL = "classifier_model"
 CONF_CLASSIFIER_API_KEY = "classifier_api_key"
 CONF_CLASSIFIER_ACCOUNT = "cloudflare_account_id"
+# Registered decision model: an ai_task entity that can evaluate questions, registered by
+# an integration such as Local OpenAI LLM. Its server, model and API key are inherited
+# from that integration, so Smart Listening never connects anywhere itself.
+CONF_CLASSIFIER_ENTITY = "classifier_entity"
 # Self-hosted Clef: the request field that carries each question's text. New entries use
 # the documented "instructions"; entries without this option (made before 0.2.0) keep
 # "question", which their thresholds were tuned on. Clef scores the two differently.
@@ -40,14 +44,16 @@ CLASSIFIER_CLEF = "clef"
 CLASSIFIER_CLEF_CLOUD = "clef_cloud"
 CLASSIFIER_JEV = "jev"
 CLASSIFIER_OPENAI = "openai"
+CLASSIFIER_AI_TASK = "ai_task"
 CLASSIFIER_NAME_ONLY = "name_only"
-CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_CLEF_CLOUD, CLASSIFIER_JEV, CLASSIFIER_OPENAI, CLASSIFIER_NAME_ONLY]
+CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_CLEF_CLOUD, CLASSIFIER_JEV, CLASSIFIER_OPENAI, CLASSIFIER_AI_TASK, CLASSIFIER_NAME_ONLY]
 # Shown as the agent's device model.
 CLASSIFIER_DISPLAY_NAMES = {
     CLASSIFIER_CLEF: "Clef",
     CLASSIFIER_CLEF_CLOUD: "Clef on Cloudflare",
     CLASSIFIER_JEV: "Jev",
     CLASSIFIER_OPENAI: "OpenAI-compatible",
+    CLASSIFIER_AI_TASK: "Decision model",
     CLASSIFIER_NAME_ONLY: "Name only",
 }
 
@@ -70,6 +76,11 @@ CLASSIFIER_DEFAULTS = {
     CLASSIFIER_JEV: {"address_threshold": 0.7},
     # The same model and field as self-hosted Clef above (not measured on Workers AI itself).
     CLASSIFIER_CLEF_CLOUD: {"address_threshold": 0.5},
+    # Sends the same request as self-hosted Clef with the documented "instructions" field
+    # (kind question first), so it starts from that measured threshold. A threshold belongs
+    # to the wording and the model behind it: re-measure when the decision entity's model
+    # changes, and note that scores can shift slightly between transports.
+    CLASSIFIER_AI_TASK: {"address_threshold": 0.5},
 }
 
 DEFAULTS = {
@@ -86,6 +97,7 @@ DEFAULTS = {
     CONF_CLASSIFIER_MODEL: "",
     CONF_CLASSIFIER_API_KEY: "",
     CONF_CLASSIFIER_ACCOUNT: "",
+    CONF_CLASSIFIER_ENTITY: "",
     # Classifier probability that the speech is a request for the assistant.
     CONF_ADDRESS_THRESHOLD: 0.8,
     # Lower bar when the device's wake word model also heard the name.

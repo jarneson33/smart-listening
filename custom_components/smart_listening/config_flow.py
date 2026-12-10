@@ -14,8 +14,17 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
+try:  # ai_task is a core building block (Home Assistant 2026.11+); its entities that can
+    # evaluate questions are the "decision models" the picker below offers.
+    from homeassistant.components.ai_task.const import AITaskEntityFeature
+
+    _EVALUATE_FEATURE = int(AITaskEntityFeature.EVALUATE)
+except ImportError:  # older Home Assistant: the constant's known value
+    _EVALUATE_FEATURE = 8
+
 from .classifier import make_classifier
 from .const import (
+    CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
     CLASSIFIER_CLEF_CLOUD,
     CLASSIFIER_DEFAULTS,
@@ -33,6 +42,7 @@ from .const import (
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_ACCOUNT,
     CONF_CLASSIFIER_API_KEY,
+    CONF_CLASSIFIER_ENTITY,
     CONF_CLASSIFIER_MODEL,
     CONF_CLASSIFIER_URL,
     CONF_CLEF_FIELD,
@@ -83,6 +93,18 @@ _TIMEOUT = selector.NumberSelector(
 _BOOL = selector.BooleanSelector()
 
 
+def _decision_models(hass) -> list[dict[str, str]]:
+    """The registered decision models: ai_task entities that can evaluate questions.
+
+    Offered as dropdown options (value = entity id, label = friendly name), the same way
+    Home Assistant's own AI task pickers list them."""
+    return [
+        {"value": state.entity_id, "label": state.name or state.entity_id}
+        for state in sorted(hass.states.async_all("ai_task"), key=lambda s: s.entity_id)
+        if state.attributes.get("supported_features", 0) & _EVALUATE_FEATURE
+    ]
+
+
 def _validate_basics(data: dict[str, Any], errors: dict[str, str]) -> None:
     if not parse_names(data.get(CONF_NAMES)):
         errors[CONF_NAMES] = "no_names"
@@ -94,7 +116,7 @@ def _validate_basics(data: dict[str, Any], errors: dict[str, str]) -> None:
 
 def _clear_omitted(user_input: dict[str, Any], candidate: dict[str, Any]) -> None:
     """An optional field left empty is left out of the form's data: clear it."""
-    for key in (CONF_BACKUP_AGENT, CONF_REPLY_SCRIPT):
+    for key in (CONF_BACKUP_AGENT, CONF_REPLY_SCRIPT, CONF_CLASSIFIER_ENTITY):
         if key not in user_input:
             candidate[key] = ""
 
@@ -125,12 +147,27 @@ async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str
         if not data.get(CONF_CLASSIFIER_API_KEY, "").strip():
             errors[CONF_CLASSIFIER_API_KEY] = "no_api_key"
             return
-    if not data.get(CONF_CLASSIFIER_URL, "").startswith(("http://", "https://")):
-        errors[CONF_CLASSIFIER_URL] = "invalid_url"
-        return
-    if kind == CLASSIFIER_OPENAI and not data.get(CONF_CLASSIFIER_MODEL, "").strip():
-        errors[CONF_CLASSIFIER_MODEL] = "no_model"
-        return
+    if kind == CLASSIFIER_AI_TASK:
+        # A registered decision model: the integration that registered the entity owns the
+        # server, model and key, so there is no URL to check -- only that the entity
+        # exists and can evaluate questions.
+        entity = data.get(CONF_CLASSIFIER_ENTITY, "").strip()
+        state = hass.states.get(entity) if entity else None
+        if not entity:
+            errors[CONF_CLASSIFIER_ENTITY] = "no_entity"
+        elif state is None or not state.attributes.get("supported_features", 0) & _EVALUATE_FEATURE:
+            errors[CONF_CLASSIFIER_ENTITY] = "not_a_decision_model"
+        else:
+            data[CONF_CLASSIFIER_ENTITY] = entity
+        if errors:
+            return
+    if kind != CLASSIFIER_AI_TASK:
+        if not data.get(CONF_CLASSIFIER_URL, "").startswith(("http://", "https://")):
+            errors[CONF_CLASSIFIER_URL] = "invalid_url"
+            return
+        if kind == CLASSIFIER_OPENAI and not data.get(CONF_CLASSIFIER_MODEL, "").strip():
+            errors[CONF_CLASSIFIER_MODEL] = "no_model"
+            return
     classifier = make_classifier(
         hass,
         kind,
@@ -138,6 +175,7 @@ async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str
         data.get(CONF_CLASSIFIER_MODEL, ""),
         data.get(CONF_CLASSIFIER_API_KEY, ""),
         data.get(CONF_CLEF_FIELD, "question"),
+        data.get(CONF_CLASSIFIER_ENTITY, ""),
     )
     try:
         await classifier.check()
@@ -147,15 +185,24 @@ async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str
 
 def _switch_classifier(current: dict[str, Any], candidate: dict[str, Any]) -> None:
     """When the options change to a different classifier, drop the old one's endpoint
-    (Jev and Clef on Cloudflare fill in their own) and use the new one's measured request
-    threshold, unless that threshold was changed on the same screen."""
+    (Jev and Clef on Cloudflare fill in their own; the decision model inherits its
+    connection from the integration that registered it) and use the new one's measured
+    request threshold, unless that threshold was changed on the same screen."""
     kind = candidate[CONF_CLASSIFIER]
     if kind == current[CONF_CLASSIFIER]:
         return
-    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF_CLOUD):
-        for key in (CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL):
+    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF_CLOUD, CLASSIFIER_AI_TASK):
+        keys = [CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL]
+        if kind == CLASSIFIER_AI_TASK:
+            keys.append(CONF_CLASSIFIER_API_KEY)  # never used: the entity brings its own
+        for key in keys:
             if candidate.get(key) == current.get(key):
                 candidate[key] = ""
+    if (
+        current[CONF_CLASSIFIER] == CLASSIFIER_AI_TASK
+        and candidate.get(CONF_CLASSIFIER_ENTITY) == current.get(CONF_CLASSIFIER_ENTITY)
+    ):
+        candidate[CONF_CLASSIFIER_ENTITY] = ""  # leaving the decision-model backend
     defaults = CLASSIFIER_DEFAULTS.get(kind, {})
     if candidate[CONF_ADDRESS_THRESHOLD] == current[CONF_ADDRESS_THRESHOLD]:
         candidate[CONF_ADDRESS_THRESHOLD] = defaults.get(CONF_ADDRESS_THRESHOLD, DEFAULTS[CONF_ADDRESS_THRESHOLD])
@@ -210,7 +257,17 @@ class SmartListeningConfigFlow(ConfigFlow, domain=DOMAIN):
             if not errors:
                 self._data = candidate
                 return self._create()
-        if kind == CLASSIFIER_JEV:
+        if kind == CLASSIFIER_AI_TASK:
+            models = _decision_models(self.hass)
+            if not models:
+                return self.async_abort(reason="no_decision_models")
+            fields = {
+                vol.Required(CONF_CLASSIFIER_ENTITY): selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=models, mode=selector.SelectSelectorMode.DROPDOWN)
+                )
+            }
+            suggested = {}
+        elif kind == CLASSIFIER_JEV:
             fields: dict[Any, Any] = {
                 vol.Required(CONF_CLASSIFIER_API_KEY): _PASSWORD,
                 vol.Required(CONF_CLASSIFIER_MODEL): _TEXT,
@@ -278,6 +335,11 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Optional(CONF_CLASSIFIER_ACCOUNT): _TEXT,
                         vol.Optional(CONF_CLASSIFIER_MODEL): _TEXT,
                         vol.Optional(CONF_CLASSIFIER_API_KEY): _PASSWORD,
+                        vol.Optional(CONF_CLASSIFIER_ENTITY): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=_decision_models(self.hass), mode=selector.SelectSelectorMode.DROPDOWN
+                            )
+                        ),
                         vol.Required(CONF_ADDRESS_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_WAKE_WORD_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_FOLLOWUP_THRESHOLD): _PROBABILITY,
