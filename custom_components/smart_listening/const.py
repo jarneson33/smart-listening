@@ -11,14 +11,6 @@ CONF_BACKUP_AGENT = "backup_agent"
 CONF_PREFER_LOCAL = "prefer_local"
 # Seconds an agent may take before it counts as failed.
 CONF_AGENT_TIMEOUT = "agent_timeout"
-# Keep the microphone open after every answer (judged as a possible follow-up), not only
-# when the agent asks to.
-CONF_KEEP_LISTENING = "keep_listening"
-CONF_NAME_PAUSE = "name_pause"
-# Script that plays replies on the room's speaker, called with "url" and "satellite" (the
-# Voice PE's ESPHome name), so replies come from the same speaker every time. Empty:
-# replies play on the Voice PE.
-CONF_REPLY_SCRIPT = "reply_script"
 CONF_NAMES = "assistant_names"
 CONF_CLASSIFIER = "classifier"
 CONF_CLASSIFIER_URL = "classifier_url"
@@ -89,11 +81,6 @@ DEFAULTS = {
     CONF_BACKUP_AGENT: "",
     CONF_PREFER_LOCAL: False,
     CONF_AGENT_TIMEOUT: 60,
-    CONF_KEEP_LISTENING: True,
-    # Silence (ms) after the name before the Voice PE ends the utterance, sent to each
-    # Voice PE's "Name pause" number. 0 = off: Home Assistant's end-of-speech detection decides.
-    CONF_NAME_PAUSE: 0,
-    CONF_REPLY_SCRIPT: "",
     CONF_CLASSIFIER: CLASSIFIER_NAME_ONLY,
     CONF_CLASSIFIER_URL: "",
     CONF_CLASSIFIER_MODEL: "",
@@ -129,9 +116,6 @@ DEVICE_SWITCH = "/switch/Smart Listening"
 DEVICE_RUN = "/binary_sensor/Smart Listening run"
 DEVICE_WAKE_WORD = "/text_sensor/Smart Listening wake word"
 DEVICE_THINKING = "/button/Smart Listening thinking"
-# Optional firmware switch: off means the Voice PE plays replies itself (speaker on its jack).
-DEVICE_REPLIES = "/switch/Replies on room speaker"
-DEVICE_NAME_PAUSE = "/number/Name pause"
 # With the device switch off, a run flag older than this is treated as stale.
 RUN_MAX_AGE = 30
 

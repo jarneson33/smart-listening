@@ -64,9 +64,6 @@
           "wake_word_threshold": "Request threshold when the wake word was heard",
           "followup_threshold": "Follow-up threshold",
           "followup_seconds": "Follow-up window",
-          "keep_listening": "Keep listening after every answer",
-          "name_pause": "Name pause",
-          "reply_script": "Room speaker script",
           "decision_log": "Decision log"
         },
         "data_description": {
@@ -78,9 +75,6 @@
           "wake_word_threshold": "Used instead when the device's wake word model also heard the name.",
           "followup_threshold": "How sure the classifier must be that speech after a reply, without the name, continues the conversation.",
           "followup_seconds": "How long after a reply speech without the name is checked as a follow-up. 0 turns follow-ups off.",
-          "keep_listening": "The Voice PE listens again straight after each answer, so you can carry on without the name. What it hears is judged as a follow-up; side talk is dropped. Off: it only keeps listening when the agent asks a question.",
-          "name_pause": "When the name is said on its own (\"Lorelai...\"), the Voice PE ends the utterance after this much silence instead of waiting for Home Assistant to decide you have stopped speaking. Needs the Smart Listening firmware with \"Name pause\"; set on each Voice PE that uses this assistant. 0 turns it off.",
-          "reply_script": "Optional. If your Voice PEs send replies to a room speaker through a script, choose it here so replies play there too. It is called with url and satellite (the Voice PE's ESPHome name).",
           "decision_log": "Write every decision and its transcript to smart_listening/decisions.jsonl in the config folder. This records what people in the home say."
         }
       },

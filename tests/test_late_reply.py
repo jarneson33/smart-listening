@@ -1,4 +1,4 @@
-"""smart_listening.reply: late replies on the speaker the room's replies come from."""
+"""smart_listening.reply: late answers said from the device."""
 
 from __future__ import annotations
 
@@ -16,28 +16,14 @@ from custom_components import smart_listening as sl  # noqa: E402
 from custom_components.smart_listening import conversation as slc  # noqa: E402
 from test_followups import SAT, Room, _Services  # noqa: E402
 
-URL = "http://ha:8123/api/tts_proxy/abc.mp3"
 
-
-def _agent(monkeypatch, replies_switch="off", script=False, sat_state="idle"):
+def _agent(monkeypatch, sat_state="idle"):
     room = Room(monkeypatch)
     a = room.agent
     services = _Services()
-    states = {"switch.replies": SimpleNamespace(state=replies_switch),
-              "media_player.vpe": SimpleNamespace(state="idle", attributes={"volume_level": 0.6}),
-              "script.room": SimpleNamespace(state="off") if script else None,
-              SAT: SimpleNamespace(state=sat_state)}
+    states = {SAT: SimpleNamespace(state=sat_state)}
     a.hass = SimpleNamespace(states=SimpleNamespace(get=lambda e: states.get(e)), services=services,
                              async_create_task=lambda coro: coro.close())
-    a._reply_script = "script.room" if script else ""
-    a._device_entity = lambda d, suffix: "switch.replies"
-    a._esphome_name = lambda sat: "home-assistant-voice-kitchen"
-    a._tts_url = lambda sat, msg: URL
-    a._keep_listening = True
-    monkeypatch.setattr(slc.er, "async_get", lambda hass: None)
-    monkeypatch.setattr(slc.er, "async_entries_for_device", lambda reg, d: [
-        SimpleNamespace(entity_id="media_player.vpe", domain="media_player", platform="esphome")])
-    monkeypatch.setattr(slc, "async_call_later", lambda hass, delay, cb: None)
     return a, services, states, room
 
 
@@ -45,36 +31,16 @@ def _agent(monkeypatch, replies_switch="off", script=False, sat_state="idle"):
 @pytest.mark.parametrize(("listen", "call"), [
     (True, ("assist_satellite", "start_conversation", {"entity_id": SAT, "start_message": "It came.", "preannounce": False})),
     (False, ("assist_satellite", "announce", {"entity_id": SAT, "message": "It came.", "preannounce": False})),
+    (None, ("assist_satellite", "announce", {"entity_id": SAT, "message": "It came.", "preannounce": False})),
 ])
 async def test_late_reply_from_the_voice_pe(monkeypatch, listen, call):
-    a, services, _, room = _agent(monkeypatch, replies_switch="off")
+    a, services, _, room = _agent(monkeypatch)
     out = await a.async_late_reply("dev", SAT, "It came.", listen, "Kitchen")
     assert out == {"satellite": SAT, "speaker": "voice_pe"}
     assert services.calls == [call]
     assert a._last_reply["dev"][1] == "It came."
-    assert ("dev" in a._invited) is listen
+    assert ("dev" in a._invited) is bool(listen)
     assert room.logged[-1]["kind"] == "late_reply" and room.logged[-1]["area"] == "Kitchen"
-
-
-@pytest.mark.asyncio
-async def test_late_reply_on_the_room_speaker_then_listens(monkeypatch):
-    a, services, _, _ = _agent(monkeypatch, replies_switch="on", script=True)
-    out = await a.async_late_reply("dev", SAT, "It came.", None, None)  # listen from keep_listening
-    assert out["speaker"] == "room_speaker"
-    assert services.calls == [
-        ("media_player", "volume_set", {"entity_id": "media_player.vpe", "volume_level": 0}),
-        ("script", "room", {"url": URL, "satellite": "home-assistant-voice-kitchen"}),
-        ("assist_satellite", "start_conversation", {"entity_id": SAT, "start_media_id": URL, "preannounce": False}),
-    ]
-    assert a._invited["dev"][1] == "reply"
-
-
-@pytest.mark.asyncio
-async def test_late_reply_on_the_room_speaker_without_listening(monkeypatch):
-    a, services, _, _ = _agent(monkeypatch, replies_switch="on", script=True)
-    await a.async_late_reply("dev", SAT, "It came.", False, None)
-    assert services.calls == [("script", "room", {"url": URL, "satellite": "home-assistant-voice-kitchen"})]
-    assert "dev" not in a._invited
 
 
 @pytest.mark.asyncio
