@@ -2,14 +2,14 @@
 
 > **This project is based on [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening) and is maintained independently.** It bundles the ESPHome firmware packages and the Home Assistant integration so the firmware and the agent can evolve together, extends support to the [FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome) alongside the Home Assistant Voice PE, and makes deliberate changes to both parts — all listed under [Changes vs upstream](docs/changes-vs-upstream.md). All credit for Smart Listening goes to upstream — please star/support [mike-nott/smart-listening](https://github.com/mike-nott/smart-listening).
 
-A Home Assistant custom integration and firmware package for the **Home Assistant Voice PE** and the **[FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome)** that removes the wake word. You talk to your assistant the way you would talk to a person in the room ("Nova, what time is it?"), with no chime and no pause. The device sends the speech it hears to speech-to-text, and Smart Listening decides which of it was meant for the assistant. Only that speech reaches your conversation agent; the rest is dropped silently.
+A Home Assistant custom integration and firmware package for the **Home Assistant Voice PE** and the **[FutureProof Satellite1](https://github.com/FutureProofHomes/Satellite1-ESPHome)** that removes the chime-and-pause ritual. You talk to your assistant the way you would talk to a person in the room ("Nova, what time is it?"), with no chime and no pause. The device sends the speech it hears to speech-to-text, and Smart Listening decides which of it was meant for the assistant. Only that speech reaches your conversation agent; the rest is dropped silently.
 
 Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Smart Announcements](https://github.com/mike-nott/smart-announcements).
 
 ## Key Features
 
-- ✅ **No Wake Word, No Chime**: Say the assistant's name anywhere in a sentence, at normal speed
-- ✅ **Ghost Wake Protection**: TV, radio and conversations that mention the name are judged before anything answers
+- ✅ **No Chime, No Pause**: Say the assistant's name anywhere in a sentence, at normal speed — there is nothing to wait for
+- ✅ **Ghost Wake Protection**: TV, radio and conversations that mention the name never reach the classifier — unless the device's own wake-word model confirms the name was said, the request is ignored (this fork's change)
 - ✅ **Fuzzy Name Matching**: Transcription slips such as "Novva" still count as the name
 - ✅ **Wake Word Hint**: When speech detection clips the start of a sentence, the device's wake word model tells Smart Listening the name was said. It counts only in the first 1.5 s of the speech, so a name the model hears in the middle of TV or a conversation doesn't start a request
 - ✅ **Natural Follow-ups**: The device listens again straight after each answer, so you can carry on without the name; each follow-up is judged too
@@ -47,6 +47,7 @@ Smart Listening hears the whole sentence before deciding, so it can tell the dif
    - In a follow-up, does a sentence end with "stop", "shut up", "be quiet", "cancel" or "never mind"? Say nothing and stop listening ("Stop the music" is still a request).
    - Is it the name followed by a short command ("stop", "cancel", "thank you")? Answer it.
    - Does the transcript contain the name (fuzzy match)? If not, and it is outside the follow-up window, ignore it. No model is called.
+   - Outside a follow-up window or an open microphone, did the device's wake-word model hear the name (the hint above)? Name-ish speech with no wake-word evidence — the TV — is ignored here; no model is called.
    - Ask the classifier "Is this a request for Nova?", and within the follow-up window "Does this continue what Nova just said?"
    - Answer only if the classifier's score passes the threshold.
 4. **Accepted speech** turns on the thinking LEDs and goes to your conversation agent. The reply plays as normal.
