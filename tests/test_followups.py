@@ -107,7 +107,6 @@ async def test_button_press_after_a_question_is_passed_through(monkeypatch):
 @pytest.mark.asyncio
 async def test_no_invitation_means_passthrough(monkeypatch):
     room = Room(monkeypatch, ask_back=False)
-    room.agent._keep_listening = False
     await room.say("Nova, what time is it?")
     assert "dev" not in room.agent._invited
     room.speech_run = False
@@ -129,11 +128,11 @@ async def test_old_invitation_expires(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_keep_listening_after_every_answer(monkeypatch):
+async def test_mic_stays_closed_when_the_agent_does_not_ask_back(monkeypatch):
     room = Room(monkeypatch, ask_back=False)       # the agent did not ask anything
     result, rec = await room.say("Nova, what time is it?")
-    assert result.continue_conversation is True and rec["continue"] is True
-    assert room.agent._invited["dev"][1] == "reply"
+    assert result.continue_conversation is False and not rec.get("continue")
+    assert "dev" not in room.agent._invited
 
 
 @pytest.mark.asyncio
@@ -243,112 +242,3 @@ class _Services:
 
     async def async_call(self, domain, service, data, blocking=False):
         self.calls.append((domain, service, data))
-
-
-def _speaker(monkeypatch, replies_switch, script):
-    room = Room(monkeypatch)
-    services = _Services()
-    states = {"switch.replies": SimpleNamespace(state=replies_switch) if replies_switch else None,
-              "media_player.vpe": SimpleNamespace(state="idle", attributes={"volume_level": 0.6}),
-              "script.room": SimpleNamespace(state="off") if script else None}
-    a = room.agent
-    a.hass = SimpleNamespace(states=SimpleNamespace(get=lambda e: states.get(e)), services=services,
-                             async_create_task=lambda coro: coro.close())
-    a._reply_script = "script.room" if script else ""
-    a._device_entity = lambda d, suffix: "switch.replies" if replies_switch else None
-    a._esphome_name = lambda sat: "home-assistant-voice-kitchen"
-    a._tts_url = lambda sat, msg: "http://ha:8123/api/tts_proxy/abc.mp3"
-    monkeypatch.setattr(slc.er, "async_get", lambda hass: None)
-    monkeypatch.setattr(slc.er, "async_entries_for_device", lambda reg, d: [
-        SimpleNamespace(entity_id="media_player.vpe", domain="media_player", platform="esphome")])
-    monkeypatch.setattr(slc, "async_call_later", lambda hass, delay, cb: None)
-    return a, services
-
-
-@pytest.mark.asyncio
-async def test_replies_play_on_the_room_speaker(monkeypatch):
-    a, services = _speaker(monkeypatch, replies_switch="on", script=True)
-    await a._speak("dev", SAT, "It's 5:28. Anything else?", listen=True)
-    assert services.calls == [
-        ("media_player", "volume_set", {"entity_id": "media_player.vpe", "volume_level": 0}),
-        ("script", "room", {"url": "http://ha:8123/api/tts_proxy/abc.mp3", "satellite": "home-assistant-voice-kitchen"}),
-        ("assist_satellite", "start_conversation",
-         {"entity_id": SAT, "start_media_id": "http://ha:8123/api/tts_proxy/abc.mp3", "preannounce": False}),
-    ]
-    assert a._restore_volume[SAT] == ("media_player.vpe", 0.6)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("switch", "script"), [("off", True), (None, False)])
-async def test_replies_play_on_the_voice_pe_when_replies_do(monkeypatch, switch, script):
-    a, services = _speaker(monkeypatch, replies_switch=switch, script=script)
-    await a._speak("dev", SAT, "It's 5:28. Anything else?", listen=True)
-    assert services.calls == [("assist_satellite", "start_conversation",
-                               {"entity_id": SAT, "start_message": "It's 5:28. Anything else?", "preannounce": False})]
-
-
-def _pause_agent(monkeypatch, value, states, uses_me=True):
-    room = Room(monkeypatch)
-    a = room.agent
-    services = _Services()
-    tasks = []
-    a.hass = SimpleNamespace(states=SimpleNamespace(get=lambda e: states.get(e)), services=services,
-                             async_create_task=lambda coro: tasks.append(coro))
-    a._name_pause = value
-    ents = {e: SimpleNamespace(entity_id=e, platform="esphome", device_id="dev",
-                               unique_id="20:F8:3B:09:06:5B/0/number/Name pause") for e in states}
-    monkeypatch.setattr(slc.er, "async_get", lambda hass: SimpleNamespace(entities=ents, async_get=ents.get))
-    a._satellite = lambda d: SAT
-    a._uses_me = lambda sat: uses_me
-    return a, services, tasks
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("value", "state", "uses_me", "pushed"), [
-    (500, "0.0", True, True),
-    (500, "500.0", True, False),
-    (500, "unavailable", True, False),
-    (500, "0.0", False, False),
-])
-async def test_name_pause_is_pushed_to_voice_pes(monkeypatch, value, state, uses_me, pushed):
-    a, services, tasks = _pause_agent(monkeypatch, value, {"number.lr_name_pause": SimpleNamespace(state=state)}, uses_me)
-    a._push_name_pause()
-    for t in tasks:
-        await t
-    expected = [("number", "set_value", {"entity_id": "number.lr_name_pause", "value": 500})] if pushed else []
-    assert services.calls == expected
-
-
-@pytest.mark.asyncio
-async def test_reply_volume_comes_back_when_listening_ends_not_when_it_starts(monkeypatch):
-    """0.6.1: the Voice PE reports the end of its muted reply before the last of it has
-    played, so the volume is restored when it stops listening."""
-    a, services = _speaker(monkeypatch, replies_switch="on", script=True)
-    await a._speak("dev", SAT, "It's 5:28. Anything else?", listen=True)
-    listeners = []
-    a.hass.bus = SimpleNamespace(async_listen=lambda ev, cb, event_filter=None: listeners.append((cb, event_filter)) or (lambda: None))
-    a.hass.data = {}
-    a.entity_id = "conversation.smart_listening_nova"
-    a.async_on_remove = lambda f: None
-
-    async def _noop(self):
-        return None
-
-    monkeypatch.setattr(slc.conversation.ConversationEntity, "async_added_to_hass", _noop)
-    monkeypatch.setattr(slc, "make_classifier", lambda *args: None)
-    monkeypatch.setattr(slc, "async_at_started", lambda hass, cb: (lambda: None))
-    await a.async_added_to_hass()
-
-    def fire(old, new):
-        data = {"entity_id": SAT, "old_state": SimpleNamespace(state=old, last_changed=slc.dt_util.utcnow()),
-                "new_state": SimpleNamespace(state=new, last_changed=slc.dt_util.utcnow())}
-        for cb, flt in listeners:
-            if flt is None or flt(data):
-                cb(SimpleNamespace(data=data))
-
-    restored = []
-    a._restore = lambda sat: restored.append(sat)
-    fire("responding", "listening")
-    assert restored == []
-    fire("listening", "processing")
-    assert restored == [SAT]

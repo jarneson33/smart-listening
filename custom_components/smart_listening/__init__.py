@@ -36,7 +36,7 @@ REPLY_SCHEMA = vol.Schema(
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register smart_listening.reply: late replies from an agent, on the room's reply speaker."""
+    """Register smart_listening.reply: late replies from an agent, said from the device."""
 
     async def _reply(call: ServiceCall) -> ServiceResponse:
         return await async_reply(hass, dict(call.data))

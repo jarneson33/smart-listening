@@ -47,10 +47,7 @@ from .const import (
     CONF_CLEF_FIELD,
     CONF_DECISION_LOG,
     CONF_FOLLOWUP_SECONDS,
-    CONF_NAME_PAUSE,
     CONF_FOLLOWUP_THRESHOLD,
-    CONF_KEEP_LISTENING,
-    CONF_REPLY_SCRIPT,
     CONF_NAMES,
     CONF_TARGET_AGENT,
     CONF_WAKE_WORD_THRESHOLD,
@@ -62,7 +59,6 @@ from .const import (
 from .conversation import parse_names
 
 _AGENT = selector.EntitySelector(selector.EntitySelectorConfig(domain="conversation"))
-_SCRIPT = selector.EntitySelector(selector.EntitySelectorConfig(domain="script"))
 _TEXT = selector.TextSelector()
 _URL = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.URL))
 _PASSWORD = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
@@ -77,11 +73,6 @@ _PROBABILITY = selector.NumberSelector(
 _SECONDS = selector.NumberSelector(
     selector.NumberSelectorConfig(
         min=0, max=120, step=1, unit_of_measurement="s", mode=selector.NumberSelectorMode.BOX
-    )
-)
-_PAUSE = selector.NumberSelector(
-    selector.NumberSelectorConfig(
-        min=0, max=2000, step=50, unit_of_measurement="ms", mode=selector.NumberSelectorMode.BOX
     )
 )
 _TIMEOUT = selector.NumberSelector(
@@ -364,7 +355,7 @@ class SmartListeningOptionsFlow(OptionsFlow):
         current = {**DEFAULTS, **self.config_entry.options}
         if user_input is not None:
             candidate = {**current, **user_input}
-            _clear_omitted(user_input, candidate, (CONF_BACKUP_AGENT, CONF_REPLY_SCRIPT))
+            _clear_omitted(user_input, candidate, (CONF_BACKUP_AGENT,))
             _switch_classifier(current, candidate)
             _validate_basics(candidate, errors)
             if not errors:
@@ -387,14 +378,11 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Required(CONF_WAKE_WORD_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_FOLLOWUP_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_FOLLOWUP_SECONDS): _SECONDS,
-                        vol.Required(CONF_KEEP_LISTENING): _BOOL,
-                        vol.Required(CONF_NAME_PAUSE): _PAUSE,
-                        vol.Optional(CONF_REPLY_SCRIPT): _SCRIPT,
                         vol.Required(CONF_DECISION_LOG): _BOOL,
                     }
                 ),
                 user_input or {
-                    k: v for k, v in current.items() if not (k in (CONF_BACKUP_AGENT, CONF_REPLY_SCRIPT) and not v)
+                    k: v for k, v in current.items() if not (k == CONF_BACKUP_AGENT and not v)
                 },
             ),
             errors=errors,

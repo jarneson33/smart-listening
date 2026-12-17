@@ -179,7 +179,7 @@ The decision log records which agent answered (`answered_by`) and why the others
 
 ## Late replies (for agents)
 
-Some agents answer at once ("On it.") and send the result later. Send that later answer through the `smart_listening.reply` action instead of an announcement, so it plays where the room's replies play: from the device, or from the room speaker set in **Room speaker script**. Afterwards the device listens, and what it hears is judged as a follow-up.
+Some agents answer at once ("On it.") and send the result later. Send that later answer through the `smart_listening.reply` action instead of an announcement, so it is said from the device. Pass `listen: true` to have the device listen afterwards, and what it hears is judged as a follow-up.
 
 ```yaml
 action: smart_listening.reply
@@ -189,7 +189,7 @@ data:
 ```
 
 - **`area`** picks the satellite in that room that uses Smart Listening. **`satellite`** picks one directly. With neither, the reply goes to the device that most recently sent a request (within 30 minutes).
-- **`listen: false`** plays the reply without listening afterwards.
+- **`listen`** (default `false`) has the device listen after the reply; with `true`, what it hears is judged as a follow-up.
 - If no device matches, the action fails, so the agent can fall back to an announcement.
 - If a reply is still playing on the device, the late reply waits for it to finish (up to 30 seconds).
 

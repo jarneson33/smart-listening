@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import dataclasses
 import difflib
 import json
 import logging
@@ -40,7 +39,6 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, intent
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later
-from homeassistant.helpers.network import get_url
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
@@ -62,15 +60,10 @@ from .const import (
     CONF_DECISION_LOG,
     CONF_FOLLOWUP_SECONDS,
     CONF_FOLLOWUP_THRESHOLD,
-    CONF_KEEP_LISTENING,
-    CONF_NAME_PAUSE,
-    CONF_REPLY_SCRIPT,
     CONF_NAMES,
     CONF_TARGET_AGENT,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
-    DEVICE_REPLIES,
-    DEVICE_NAME_PAUSE,
     DEVICE_RUN,
     DEVICE_SWITCH,
     DEVICE_THINKING,
@@ -321,12 +314,6 @@ class SmartListeningAgent(conversation.ConversationEntity):
         self._backup_agent: str = opts.get(CONF_BACKUP_AGENT) or ""
         self._prefer_local: bool = bool(opts[CONF_PREFER_LOCAL])
         self._agent_timeout = float(opts[CONF_AGENT_TIMEOUT])
-        self._keep_listening = bool(opts[CONF_KEEP_LISTENING])
-        self._name_pause = int(opts[CONF_NAME_PAUSE])
-        self._reply_script: str = opts.get(CONF_REPLY_SCRIPT) or ""
-        # assist_satellite entity_id -> (Voice PE media player, volume) to restore once the
-        # satellite starts listening after a greeting played on the room speaker
-        self._restore_volume: dict[str, tuple[str, float]] = {}
         self._entry_id = entry.entry_id
         self._title = entry.title
         # Consecutive failures, and whether this agent raised a repair issue. An issue can
@@ -420,53 +407,12 @@ class SmartListeningAgent(conversation.ConversationEntity):
                 and new.state != "responding"
             )
 
-        # A greeting played on the room speaker keeps the Voice PE muted until it stops
-        # listening: it reports the end of its muted copy before the last of it has played,
-        # so restoring the volume when listening starts let that tail be heard.
-        @callback
-        def _left_listening(event_data) -> bool:
-            old, new = event_data.get("old_state"), event_data.get("new_state")
-            return (
-                event_data["entity_id"].startswith("assist_satellite.")
-                and old is not None
-                and old.state == "listening"
-                and (new is None or new.state != "listening")
-            )
-
-        @callback
-        def _restore_after_listening(event: Event) -> None:
-            self._restore(event.data["entity_id"])
-
-        self.async_on_remove(
-            self.hass.bus.async_listen(EVENT_STATE_CHANGED, _restore_after_listening, event_filter=_left_listening)
-        )
-
         @callback
         def _record_reply_end(event: Event) -> None:
             self._reply_ended[event.data["entity_id"]] = event.data["new_state"].last_changed
 
         self.async_on_remove(self.hass.bus.async_listen(EVENT_STATE_CHANGED, _record, event_filter=_is_listening))
 
-        # Keep each Voice PE's "Name pause" at this entry's setting: at startup, after an
-        # options change (the entity is re-added), and when a device reconnects or the
-        # number is changed on the device.
-        @callback
-        def _is_name_pause(event_data) -> bool:
-            return event_data["entity_id"].startswith("number.") and event_data["entity_id"].endswith("name_pause")
-
-        @callback
-        def _name_pause_changed(event: Event) -> None:
-            self._push_name_pause(event.data["entity_id"])
-
-        self.async_on_remove(
-            self.hass.bus.async_listen(EVENT_STATE_CHANGED, _name_pause_changed, event_filter=_is_name_pause)
-        )
-
-        @callback
-        def _push_at_start(_hass: HomeAssistant) -> None:
-            self._push_name_pause()
-
-        self.async_on_remove(async_at_started(self.hass, _push_at_start))
         self.async_on_remove(
             self.hass.bus.async_listen(EVENT_STATE_CHANGED, _record_reply_end, event_filter=_left_responding)
         )
@@ -538,30 +484,6 @@ class SmartListeningAgent(conversation.ConversationEntity):
         except Exception:  # noqa: BLE001
             return False
         return pipeline.conversation_engine == self.entity_id
-
-    @callback
-    def _push_name_pause(self, only: str | None = None) -> None:
-        """Set "Name pause" on the Voice PEs that use this agent, where it differs."""
-        registry = er.async_get(self.hass)
-        entries = [registry.async_get(only)] if only else list(registry.entities.values())
-        for ent in entries:
-            if ent is None or ent.platform != "esphome" or not ent.unique_id.endswith(DEVICE_NAME_PAUSE):
-                continue
-            if not ent.device_id:
-                continue
-            state = self.hass.states.get(ent.entity_id)
-            try:
-                current = float(state.state) if state else None
-            except ValueError:
-                continue  # unavailable or unknown: pushed when it comes back
-            satellite = self._satellite(ent.device_id)
-            if current is None or current == self._name_pause or not satellite or not self._uses_me(satellite):
-                continue
-            self.hass.async_create_task(
-                self.hass.services.async_call(
-                    "number", "set_value", {"entity_id": ent.entity_id, "value": self._name_pause}, blocking=False
-                )
-            )
 
     def _satellite(self, device_id: str | None) -> str | None:
         if not device_id:
@@ -704,83 +626,22 @@ class SmartListeningAgent(conversation.ConversationEntity):
 
     # Speaker routing ---------------------------------------------------------------------
 
-    def _esphome_name(self, satellite: str) -> str | None:
-        ent = er.async_get(self.hass).async_get(satellite)
-        entry = self.hass.config_entries.async_get_entry(ent.config_entry_id) if ent and ent.config_entry_id else None
-        return entry.data.get("device_name") if entry else None
-
-    def _tts_url(self, satellite: str, message: str) -> str:
-        """The message in the satellite's own pipeline voice, as an absolute URL."""
-        from homeassistant.components import tts  # noqa: PLC0415
-        from homeassistant.components.assist_pipeline import async_get_pipeline  # noqa: PLC0415
-
-        sat = self.hass.data["assist_satellite"].get_entity(satellite)
-        pipeline = async_get_pipeline(self.hass, sat._resolve_pipeline() if sat else None)  # noqa: SLF001
-        options = {tts.ATTR_VOICE: pipeline.tts_voice} if pipeline.tts_voice else {}
-        stream = tts.async_create_stream(self.hass, pipeline.tts_engine, pipeline.tts_language, options)
-        stream.async_set_message(message)
-        return get_url(self.hass, prefer_external=False) + stream.url
-
-    def _replies_on_device(self, device_id: str, satellite: str) -> bool:
-        """Whether this Voice PE plays replies itself (its switch is off, or there is no room
-        speaker script to use)."""
-        switch = self._device_entity(device_id, DEVICE_REPLIES)
-        replies = self.hass.states.get(switch) if switch else None
-        return (
-            (replies is not None and replies.state == "off")
-            or not self._reply_script
-            or not self._esphome_name(satellite)
-            or self.hass.states.get(self._reply_script) is None
-        )
-
-    async def _speak(self, device_id: str, satellite: str, message: str, listen: bool) -> str:
-        """Say a message from the speaker this Voice PE's replies come from, then listen if
-        asked. Returns "voice_pe" or "room_speaker"."""
-        if self._replies_on_device(device_id, satellite):
-            if listen:
-                await self.hass.services.async_call(
-                    "assist_satellite",
-                    "start_conversation",
-                    {"entity_id": satellite, "start_message": message, "preannounce": False},
-                    blocking=False,
-                )
-            else:
-                await self.hass.services.async_call(
-                    "assist_satellite",
-                    "announce",
-                    {"entity_id": satellite, "message": message, "preannounce": False},
-                    blocking=False,
-                )
-            return "voice_pe"
-        # Replies come from the room speaker: play the message there through the same script.
-        # To listen afterwards, the Voice PE plays it muted, then listens (as after any reply).
-        url = self._tts_url(satellite, message)
-        if listen:
-            player = next(
-                (e.entity_id for e in er.async_entries_for_device(er.async_get(self.hass), device_id)
-                 if e.domain == "media_player" and e.platform == "esphome"),
-                None,
-            )
-            if player and (state := self.hass.states.get(player)) is not None:
-                volume = state.attributes.get("volume_level")
-                if volume is not None:
-                    self._restore_volume[satellite] = (player, float(volume))
-                    await self.hass.services.async_call(
-                        "media_player", "volume_set", {"entity_id": player, "volume_level": 0}, blocking=True
-                    )
-                    async_call_later(self.hass, 20, lambda _now: self._restore(satellite))
-        domain, _, object_id = self._reply_script.partition(".")
-        await self.hass.services.async_call(
-            domain, object_id, {"url": url, "satellite": self._esphome_name(satellite)}, blocking=False
-        )
+    async def _speak(self, satellite: str, message: str, listen: bool) -> None:
+        """Say a message from the Voice PE itself, then listen if asked."""
         if listen:
             await self.hass.services.async_call(
                 "assist_satellite",
                 "start_conversation",
-                {"entity_id": satellite, "start_media_id": url, "preannounce": False},
+                {"entity_id": satellite, "start_message": message, "preannounce": False},
                 blocking=False,
             )
-        return "room_speaker"
+        else:
+            await self.hass.services.async_call(
+                "assist_satellite",
+                "announce",
+                {"entity_id": satellite, "message": message, "preannounce": False},
+                blocking=False,
+            )
 
     def find_voice_pe(self, area: str | None, satellite: str | None) -> tuple[str, str, float] | None:
         """(device_id, satellite, how recent) for a late reply: the given satellite, the Voice
@@ -821,32 +682,21 @@ class SmartListeningAgent(conversation.ConversationEntity):
     async def async_late_reply(
         self, device_id: str, satellite: str, message: str, listen: bool | None, area: str | None
     ) -> dict[str, Any]:
-        """smart_listening.reply: a late answer to a voice request, from the speaker that
-        room's replies come from."""
-        listen = self._keep_listening if listen is None else listen
+        """smart_listening.reply: a late answer to a voice request, said from the device."""
+        listen = bool(listen)
         # Let a reply still playing ("On it.") finish first.
         for _ in range(int(REPLY_WAIT / 0.25)):
             state = self.hass.states.get(satellite)
             if state is None or state.state != "responding":
                 break
             await asyncio.sleep(0.25)
-        speaker = await self._speak(device_id, satellite, message, listen)
+        await self._speak(satellite, message, listen)
         self._last_reply[device_id] = (time.monotonic(), message)
         if listen:
             self._invited[device_id] = (time.monotonic(), "reply")
         self._log({"kind": "late_reply", "device_id": device_id, "area": area, "satellite": satellite,
-                   "speaker": speaker, "listen": listen, "reply": message})
-        return {"satellite": satellite, "speaker": speaker}
-
-    @callback
-    def _restore(self, satellite: str) -> None:
-        if (saved := self._restore_volume.pop(satellite, None)) is not None:
-            player, volume = saved
-            self.hass.async_create_task(
-                self.hass.services.async_call(
-                    "media_player", "volume_set", {"entity_id": player, "volume_level": volume}, blocking=False
-                )
-            )
+                   "speaker": "voice_pe", "listen": listen, "reply": message})
+        return {"satellite": satellite, "speaker": "voice_pe"}
 
     async def async_process(self, user_input: conversation.ConversationInput) -> conversation.ConversationResult:
         if user_input.device_id:
@@ -888,12 +738,10 @@ class SmartListeningAgent(conversation.ConversationEntity):
     def _note_invitation(
         self, user_input: conversation.ConversationInput, result: conversation.ConversationResult, rec: dict[str, Any]
     ) -> conversation.ConversationResult:
-        """Keep the microphone open after an answer (always, or when the agent asks), and
-        judge the run Home Assistant opens next as a possible follow-up."""
+        """Keep the microphone open when the agent asks to continue, and judge the run Home
+        Assistant opens next as a possible follow-up."""
         if not user_input.device_id or not _speech(result):
             return result
-        if self._keep_listening and not result.continue_conversation:
-            result = dataclasses.replace(result, continue_conversation=True)
         if result.continue_conversation:
             self._invited[user_input.device_id] = (time.monotonic(), "reply")
             rec["continue"] = True
