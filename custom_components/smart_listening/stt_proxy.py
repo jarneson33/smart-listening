@@ -85,7 +85,6 @@ from .const import (
     CONF_FOLLOWUP_THRESHOLD,
     CONF_NAMES,
     CONF_STT_DELEGATE,
-    CONF_STT_DEVICES,
     CONF_STT_FALLBACK,
     CONF_STT_GATE,
     CONF_STT_MODE,
@@ -362,7 +361,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
     _attr_suggested_object_id: str
     _attr_device_info: dr.DeviceInfo
 
-    def __init__(self, entry: ConfigEntry, opts: dict[str, Any], satellites: tuple[str, ...]) -> None:
+    def __init__(self, entry: ConfigEntry, opts: dict[str, Any]) -> None:
         # Options that were never set fall back to their defaults, exactly like the
         # agent's view of an entry does.
         opts = {**DEFAULTS, **(opts or {})}
@@ -371,8 +370,8 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         self._delegate_id = opts[CONF_STT_DELEGATE]
         self._fallback_id = opts.get(CONF_STT_FALLBACK) or ""
         self._mode = opts[CONF_STT_MODE]
-        self._satellites = tuple(satellites)
-        # Resolved once the entity has a hass (async_added_to_hass).
+        # Satellite -> device, resolved on demand for whichever satellite was just
+        # heard from; tests may pre-seed it.
         self._satellite_devices: dict[str, str | None] = {}
         self._decision_log = bool(opts[CONF_DECISION_LOG])
         self._names = parse_names(opts.get(CONF_NAMES) or "")
@@ -466,28 +465,17 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self._classifier = make_classifier(self.hass, self._classifier_kind, *self._classifier_opts)
-        # Resolve the satellites' devices now that the entity has a hass, and log
-        # anything the entry points at that does not exist.
-        self._satellite_devices = {
-            sat: _device_of(self.hass, sat) for sat in self._satellites
-        }
-        missing = [s for s, d in self._satellite_devices.items() if d is None]
-        if missing:
-            _LOGGER.warning(
-                "Smart Listening STT gate: no device for %s -- its speech is judged "
-                "without reply context",
-                ", ".join(missing),
-            )
-        bound = set(self._satellites)
+        # The gate watches every assist satellite, not a configured list: whatever uses
+        # this pipeline is gated by definition, so attribution simply picks whichever
+        # satellite was heard from most recently.
 
-        @callback
+        def _tracked(event_data) -> bool:
+            """Any assist satellite state change."""
+            return str(event_data.get("entity_id", "")).startswith("assist_satellite.")
+
         def _is_listening(event_data) -> bool:
             new = event_data.get("new_state")
-            return (
-                event_data["entity_id"] in bound
-                and new is not None
-                and new.state == "listening"
-            )
+            return _tracked(event_data) and new is not None and new.state == "listening"
 
         @callback
         def _record(event: Event) -> None:
@@ -499,11 +487,10 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                 ended is not None and (new.last_changed - ended).total_seconds() <= OPEN_MIC_GAP
             )
 
-        @callback
         def _left_responding(event_data) -> bool:
             old, new = event_data.get("old_state"), event_data.get("new_state")
             return (
-                event_data["entity_id"] in bound
+                _tracked(event_data)
                 and old is not None
                 and old.state == "responding"
                 and new is not None
@@ -628,10 +615,10 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         return agents.get(self._entry_id)
 
     def _attribute(self) -> tuple[str | None, str]:
-        """The most recently active bound satellite, and its device."""
+        """The most recently active satellite, and its device."""
         now = dt_util.utcnow()
         best, best_key = "", None
-        for sat in self._satellites:
+        for sat in self._candidate_satellites():
             key = self._run_started.get(sat) or self._reply_ended.get(sat)
             if key is None:
                 continue
@@ -641,7 +628,20 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                 best, best_key = sat, key
         if not best:
             return None, ""
-        return self._satellite_devices.get(best) or _device_of(self.hass, best), best
+        dev = self._satellite_devices.get(best) or _device_of(self.hass, best)
+        return dev, best
+
+    def _candidate_satellites(self) -> tuple[str, ...]:
+        """Every assist satellite: one seen listening/responding recently, or known to HA now.
+
+        The gate judges whatever flows through it, so the candidate space is all
+        satellites -- attribution only needs the most recently active one.
+        """
+        seen = set(self._run_started) | set(self._reply_ended)
+        ids = getattr(getattr(self.hass, "states", None), "async_entity_ids", None)
+        if callable(ids):
+            seen.update(ids("assist_satellite"))
+        return tuple(sorted(e for e in seen if str(e).startswith("assist_satellite.")))
 
     def _gather(self, text: str, device_id: str | None, satellite: str) -> GateInputs:
         """Reply context and wake evidence for one transcript."""
@@ -835,18 +835,6 @@ async def async_setup_entry(
     opts = {**DEFAULTS, **entry.data, **entry.options}
     if not opts[CONF_STT_GATE]:
         return
-    configured = opts[CONF_STT_DEVICES]
-    if isinstance(configured, str):
-        configured = [configured]
-    elif not isinstance(configured, (list, tuple)):
-        configured = []
-    satellites = tuple(s for s in configured if s)
-    if not satellites:
-        _LOGGER.error(
-            "Smart Listening STT gate: no satellites configured for %s -- the gate is not set up",
-            entry.title,
-        )
-        return
     if not opts[CONF_STT_DELEGATE]:
         _LOGGER.error(
             "Smart Listening STT gate: no transcription engine configured for %s -- "
@@ -856,4 +844,4 @@ async def async_setup_entry(
         return
     if opts[CONF_STT_MODE] not in (STT_MODE_SHADOW, STT_MODE_ENFORCE):
         _LOGGER.error("Smart Listening STT gate: unknown mode %r -- using shadow", opts[CONF_STT_MODE])
-    async_add_entities([SmartListeningSTTProxy(entry, opts, satellites)])
+    async_add_entities([SmartListeningSTTProxy(entry, opts)])

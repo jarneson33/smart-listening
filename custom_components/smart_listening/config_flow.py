@@ -49,7 +49,6 @@ from .const import (
     CONF_FOLLOWUP_THRESHOLD,
     CONF_NAMES,
     CONF_STT_DELEGATE,
-    CONF_STT_DEVICES,
     CONF_STT_FALLBACK,
     CONF_STT_GATE,
     CONF_STT_MODE,
@@ -87,8 +86,7 @@ _TIMEOUT = selector.NumberSelector(
     )
 )
 _BOOL = selector.BooleanSelector()
-# The STT gate's satellites and transcription engines, picked from what is registered.
-_STT_DEVICES = selector.EntitySelector(selector.EntitySelectorConfig(domain="assist_satellite", multiple=True))
+# The STT gate's transcription engines, picked from what is registered.
 _STT_ENGINE = selector.EntitySelector(selector.EntitySelectorConfig(domain="stt"))
 _STT_MODE = selector.SelectSelector(
     selector.SelectSelectorConfig(
@@ -119,11 +117,9 @@ def _validate_basics(data: dict[str, Any], errors: dict[str, str]) -> None:
 
 
 def _validate_stt(data: dict[str, Any], errors: dict[str, str]) -> None:
-    """The gate needs satellites to listen to and an engine to transcribe with."""
+    """The gate needs an engine to transcribe with."""
     if not data.get(CONF_STT_GATE):
         return
-    if not data.get(CONF_STT_DEVICES):
-        errors[CONF_STT_DEVICES] = "no_devices"
     if not data.get(CONF_STT_DELEGATE):
         errors[CONF_STT_DELEGATE] = "no_engine"
     if data.get(CONF_STT_FALLBACK) and data.get(CONF_STT_FALLBACK) == data.get(CONF_STT_DELEGATE):
@@ -407,7 +403,6 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Required(CONF_DECISION_LOG): _BOOL,
                         vol.Optional(CONF_STT_GATE): _BOOL,
                         vol.Optional(CONF_STT_MODE): _STT_MODE,
-                        vol.Optional(CONF_STT_DEVICES): _STT_DEVICES,
                         vol.Optional(CONF_STT_DELEGATE): _STT_ENGINE,
                         vol.Optional(CONF_STT_FALLBACK): _STT_ENGINE,
                     }

@@ -33,8 +33,6 @@ CONF_DECISION_LOG = "decision_log"
 
 # --- STT proxy (optional second gate in front of the Assist pipeline) --------------
 CONF_STT_GATE = "stt_gate"
-# assist_satellite entity ids whose speech this entry's proxy gates.
-CONF_STT_DEVICES = "stt_devices"
 # The speech-to-text entity that does the actual transcription.
 CONF_STT_DELEGATE = "stt_delegate"
 # Optional second engine, used when the delegate fails on a request.
@@ -117,7 +115,6 @@ DEFAULTS = {
     # The STT proxy stays off; an entry that turns it on picks its satellites, the
     # transcription engine and the mode there.
     CONF_STT_GATE: False,
-    CONF_STT_DEVICES: [],
     CONF_STT_DELEGATE: "",
     CONF_STT_FALLBACK: "",
     CONF_STT_MODE: STT_MODE_SHADOW,

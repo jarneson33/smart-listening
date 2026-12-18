@@ -33,7 +33,6 @@ from custom_components.smart_listening.const import (  # noqa: E402
     CONF_FOLLOWUP_THRESHOLD,
     CONF_NAMES,
     CONF_STT_DELEGATE,
-    CONF_STT_DEVICES,
     CONF_STT_FALLBACK,
     CONF_STT_GATE,
     CONF_STT_MODE,
@@ -222,7 +221,6 @@ def make_proxy(monkeypatch, engines, mode=STT_MODE_ENFORCE, fallback="", classif
         **DEFAULTS,
         CONF_NAMES: "Nova, Alexa",
         CONF_STT_GATE: True,
-        CONF_STT_DEVICES: [SAT],
         CONF_STT_DELEGATE: "stt.whisper",
         CONF_STT_FALLBACK: fallback,
         CONF_STT_MODE: mode,
@@ -232,7 +230,7 @@ def make_proxy(monkeypatch, engines, mode=STT_MODE_ENFORCE, fallback="", classif
         CONF_FOLLOWUP_SECONDS: 30.0,
         CONF_DECISION_LOG: False,
     }
-    proxy = slp.SmartListeningSTTProxy(entry, opts, (SAT,))
+    proxy = slp.SmartListeningSTTProxy(entry, opts)
     proxy.hass = SimpleNamespace(
         states=SimpleNamespace(get=lambda e: None), data={}, config=SimpleNamespace(path=lambda p: p)
     )
@@ -393,15 +391,12 @@ async def test_classifier_failures_raise_one_repair_issue_then_clear(monkeypatch
 # Setup and options validation -----------------------------------------------------------
 
 
-def test_options_need_satellites_and_an_engine():
+def test_options_need_an_engine():
     errors: dict = {}
     _validate_stt({CONF_STT_GATE: True}, errors)
-    assert CONF_STT_DEVICES in errors and CONF_STT_DELEGATE in errors
+    assert list(errors) == [CONF_STT_DELEGATE]
     errors = {}
-    _validate_stt(
-        {CONF_STT_GATE: True, CONF_STT_DEVICES: [SAT], CONF_STT_DELEGATE: "stt.a", CONF_STT_FALLBACK: "stt.a"},
-        errors,
-    )
+    _validate_stt({CONF_STT_GATE: True, CONF_STT_DELEGATE: "stt.a", CONF_STT_FALLBACK: "stt.a"}, errors)
     assert list(errors) == [CONF_STT_FALLBACK]
     errors = {}
     _validate_stt({CONF_STT_GATE: False}, errors)
@@ -419,10 +414,22 @@ async def test_setup_skips_unless_the_entry_asks_for_a_gate():
     await slp.async_setup_entry(None, entry, collect)
     assert added == []  # gate off: nothing added
 
-    entry.options = {CONF_STT_GATE: True, CONF_STT_DEVICES: [SAT], CONF_STT_DELEGATE: "stt.whisper"}
+    entry.options = {CONF_STT_GATE: True, CONF_STT_DELEGATE: "stt.whisper"}
     await slp.async_setup_entry(None, entry, collect)
     assert len(added) == 1 and added[0]._delegate_id == "stt.whisper"
 
-    entry.options = {CONF_STT_GATE: True, CONF_STT_DEVICES: [], CONF_STT_DELEGATE: "stt.whisper"}
+    entry.options = {CONF_STT_GATE: True, CONF_STT_DELEGATE: ""}
     await slp.async_setup_entry(None, entry, collect)
-    assert len(added) == 1  # no satellites: refused, nothing added
+    assert len(added) == 1  # no engine: refused, nothing added
+
+def test_candidates_include_satellites_discovered_in_states(monkeypatch):
+    # A satellite never seen in a state event can still be attributed when HA knows it.
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("what time is it")})
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    living = "assist_satellite.living"
+    proxy.hass.states.async_entity_ids = lambda d: [living, "light.kitchen", "not_an_entity"]
+    proxy._satellite_devices = {living: "dev2"}
+    proxy._run_started[living] = dt_util.utcnow()
+    dev, sat = proxy._attribute()
+    assert (dev, sat) == ("dev2", living)

@@ -198,7 +198,7 @@ Keep announcements (Smart Announcements, doorbells, automations) for anything th
 
 The agent judges a transcript *after* your speech-to-text engine has already run — on a local engine that means the device transcribes everything it hears, and the classifier is asked about side talk too. The STT gate moves that decision to the front: a separate `stt` entity, configured on the agent (**Configure → STT gate**), transcribes each request and decides from the transcript alone — name position, classifier, echo of the last reply — whether the speech was addressed to this assistant.
 
-- **Satellites to gate**: which satellites' audio passes through the gate.
+- **Which satellites are gated**: none you pick — any satellite whose pipeline points at the gate is gated by definition. The gate watches every `assist_satellite` it can see and attributes each transcript to the one heard from most recently, so the reply still goes out on the right speaker.
 - **Transcription engine**: the `stt` entity that does the actual transcription. The gate mirrors its capabilities, so you point your pipelines at the gate (`stt.smart_listening_gate_…`) instead of the engine, exactly as with any other STT entity.
 - **Fallback engine** (optional): tried when the first fails on a request; the audio is replayed to it.
 - **Gate mode**: **Shadow** runs the decision, logs it, and passes every transcript on — the safe way to see what enforce would do. **Enforce** makes the verdict final: rejected speech gets an empty transcript, so no reply, no TTS, nothing saved to the chat history. Since 0.11.0 the conversation agent judges nothing at all: whatever the gate lets through is forwarded, with the repeated address removed ("hey jarvis, play X" → "play X").
