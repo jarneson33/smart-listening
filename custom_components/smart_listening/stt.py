@@ -482,6 +482,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             """Any assist satellite state change."""
             return str(event_data.get("entity_id", "")).startswith("assist_satellite.")
 
+        @callback
         def _is_listening(event_data) -> bool:
             new = event_data.get("new_state")
             return _tracked(event_data) and new is not None and new.state == "listening"
@@ -496,6 +497,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                 ended is not None and (new.last_changed - ended).total_seconds() <= OPEN_MIC_GAP
             )
 
+        @callback
         def _left_responding(event_data) -> bool:
             old, new = event_data.get("old_state"), event_data.get("new_state")
             return (

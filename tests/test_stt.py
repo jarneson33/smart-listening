@@ -511,3 +511,47 @@ def test_a_classifier_that_cannot_start_degrades_to_the_text_rules(monkeypatch):
     monkeypatch.setattr(slp, "make_classifier", boom)
     proxy._setup_classifier()
     assert proxy._classifier is None
+
+
+def test_every_event_bus_listener_and_filter_is_a_callback():
+    # HA rejects event filters passed to the state-change bus unless they are
+    # marked @callback. An undecorated closure raised HomeAssistantError mid
+    # entity-add and left the gate as an "unavailable" ghost instead of a live
+    # engine. Walk every module: any bare function name handed to
+    # bus.async_listen* (handler or filter) must carry the decorator.
+    import ast
+    import pathlib
+
+    pkg = pathlib.Path(slp.__file__).parent
+    problems: list[str] = []
+    for path in sorted(pkg.glob("*.py")):
+        tree = ast.parse(path.read_text())
+        decorated = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and any(
+                (isinstance(d, ast.Name) and d.id == "callback")
+                or (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "callback")
+                for d in node.decorator_list
+            )
+        }
+        local_funcs = {
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        for call in ast.walk(tree):
+            if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
+                continue
+            if call.func.attr not in ("async_listen", "async_listen_once"):
+                continue
+            # args[0] is the event type; the rest are handlers/filters.
+            for arg in call.args[1:]:
+                if isinstance(arg, ast.Name) and arg.id in local_funcs and arg.id not in decorated:
+                    problems.append(f"{path.name}:{call.lineno} passes undecorated {arg.id} to the bus")
+            for kw in call.keywords:
+                if kw.arg in ("event_filter", "listener") and isinstance(kw.value, ast.Name):
+                    if kw.value.id in local_funcs and kw.value.id not in decorated:
+                        problems.append(f"{path.name}:{call.lineno} passes undecorated {kw.value.id} to the bus")
+    assert not problems, "undecorated bus listener(s): " + "; ".join(problems)
