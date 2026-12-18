@@ -23,7 +23,6 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
 - ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
-- ✅ **Built-in Intents via Core**: Requests go to your conversation agent untouched; to answer device commands without the LLM, use Home Assistant's own "Prefer handling commands locally" pipeline option (this fork bundled its own version up to 0.9.x; removed in 0.10.0)
 - ✅ **Visible Failures**: An agent or classifier that stops answering shows under Settings → Repairs until it recovers
 - ✅ **Decision Log**: Optional log of every gate decision and late reply, with scores, for tuning
 
