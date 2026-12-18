@@ -36,13 +36,6 @@ CONF_DECISION_LOG = "decision_log"
 CONF_STT_DELEGATE = "stt_delegate"
 # Optional second engine, used when the delegate fails on a request.
 CONF_STT_FALLBACK = "stt_fallback"
-CONF_STT_MODE = "stt_mode"
-# Shadow logs what the gate would have decided and passes everything on; enforce
-# withholds the transcript of rejected speech, so nothing is answered or logged to
-# the chat history (the pipeline raises stt-no-text-recognized on an empty result).
-STT_MODE_SHADOW = "shadow"
-STT_MODE_ENFORCE = "enforce"
-STT_MODES = (STT_MODE_SHADOW, STT_MODE_ENFORCE)
 
 # Classifier backends
 CLASSIFIER_CLEF = "clef"
@@ -111,11 +104,9 @@ DEFAULTS = {
     # what people in the house say. The STT gate writes the judging decisions; the agent
     # records only the late replies it was asked to speak.
     CONF_DECISION_LOG: False,
-    # The STT proxy stays off; an entry that turns it on picks its satellites, the
-    # transcription engine and the mode there.
+    # No gate until the entry picks a transcription engine.
     CONF_STT_DELEGATE: "",
     CONF_STT_FALLBACK: "",
-    CONF_STT_MODE: STT_MODE_SHADOW,
 }
 
 CLASSIFIER_TIMEOUT = 30

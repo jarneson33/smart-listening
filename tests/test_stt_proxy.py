@@ -1,5 +1,5 @@
 """The STT proxy (0.10.0): the agent's decision rules applied to a transcript before
-the pipeline runs, in shadow (log only) and enforce (withhold) modes.
+the pipeline runs, and every verdict is enforced.
 
 Run: pytest tests (needs the homeassistant package installed).
 """
@@ -34,12 +34,9 @@ from custom_components.smart_listening.const import (  # noqa: E402
     CONF_NAMES,
     CONF_STT_DELEGATE,
     CONF_STT_FALLBACK,
-    CONF_STT_MODE,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
     DOMAIN,
-    STT_MODE_ENFORCE,
-    STT_MODE_SHADOW,
 )
 from custom_components.smart_listening.stt_proxy import Gate, GateInputs  # noqa: E402
 
@@ -214,14 +211,13 @@ async def audio(*chunks):
         yield c
 
 
-def make_proxy(monkeypatch, engines, mode=STT_MODE_ENFORCE, fallback="", classifier=None):
+def make_proxy(monkeypatch, engines, fallback="", classifier=None):
     entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={})
     opts = {
         **DEFAULTS,
         CONF_NAMES: "Nova, Alexa",
         CONF_STT_DELEGATE: "stt.whisper",
         CONF_STT_FALLBACK: fallback,
-        CONF_STT_MODE: mode,
         CONF_ADDRESS_THRESHOLD: 0.95,
         CONF_WAKE_WORD_THRESHOLD: 0.6,
         CONF_FOLLOWUP_THRESHOLD: 0.9,
@@ -270,19 +266,6 @@ async def test_enforce_forwards_the_command_not_the_address(monkeypatch):
     result = await proxy.async_process_audio_stream(None, audio(b"abc"))
     assert result.text == "what time is it"  # the repeated address is removed on the way out
     assert records[0][0][0].answer is True
-
-
-@pytest.mark.asyncio
-async def test_shadow_rejects_on_paper_but_passes_everything(monkeypatch):
-    proxy, records = make_proxy(
-        monkeypatch,
-        {"stt.whisper": FakeEngine("what time is it")},
-        mode=STT_MODE_SHADOW,
-        classifier=StubClassifier(address=0.1),
-    )
-    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
-    assert result.text == "what time is it"  # passed on despite the "reject"
-    assert records[0][0][0].answer is False  # but logged as what it would have done
 
 
 @pytest.mark.asyncio

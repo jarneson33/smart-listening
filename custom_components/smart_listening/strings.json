@@ -64,7 +64,6 @@
           "followup_threshold": "Follow-up threshold",
           "followup_seconds": "Follow-up window",
           "decision_log": "Decision log",
-          "stt_mode": "Gate mode",
           "stt_delegate": "Transcription engine",
           "stt_fallback": "Fallback engine"
         },
@@ -77,7 +76,6 @@
           "followup_threshold": "How sure the classifier must be that speech after a reply, without the name, continues the conversation.",
           "followup_seconds": "How long after a reply speech without the name is checked as a follow-up. 0 turns follow-ups off.",
           "decision_log": "Write every gate decision, and every late reply, with its transcript to smart_listening/decisions.jsonl in the config folder. This records what people in the home say.",
-          "stt_mode": "Shadow logs what the gate would have decided and passes everything on. Enforce makes the verdict final: rejected speech never reaches the conversation agent -- no reply, nothing spoken, nothing saved to the chat history.",
           "stt_delegate": "Sets up the STT gate: this speech-to-text entity transcribes each request, and the gate decides before Home Assistant's pipeline runs whether it was addressed to this assistant. Pipelines then select the gate instead of the engine it transcribes with. Leave it empty for no gate -- pipelines transcribe directly.",
           "stt_fallback": "Optional. A second engine, tried when the first fails on a request; the audio is replayed to it."
         }

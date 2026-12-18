@@ -50,15 +50,12 @@ from .const import (
     CONF_NAMES,
     CONF_STT_DELEGATE,
     CONF_STT_FALLBACK,
-    CONF_STT_MODE,
     CONF_TARGET_AGENT,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
     DOMAIN,
     JEV_MODEL,
     JEV_URL,
-    STT_MODE_ENFORCE,
-    STT_MODE_SHADOW,
 )
 from .conversation import parse_names
 
@@ -87,11 +84,6 @@ _TIMEOUT = selector.NumberSelector(
 _BOOL = selector.BooleanSelector()
 # The STT gate's transcription engines, picked from what is registered.
 _STT_ENGINE = selector.EntitySelector(selector.EntitySelectorConfig(domain="stt"))
-_STT_MODE = selector.SelectSelector(
-    selector.SelectSelectorConfig(
-        options=[STT_MODE_SHADOW, STT_MODE_ENFORCE], mode=selector.SelectSelectorMode.DROPDOWN
-    )
-)
 
 
 def _decision_models(hass) -> list[dict[str, str]]:
@@ -396,7 +388,6 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Required(CONF_FOLLOWUP_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_FOLLOWUP_SECONDS): _SECONDS,
                         vol.Required(CONF_DECISION_LOG): _BOOL,
-                        vol.Optional(CONF_STT_MODE): _STT_MODE,
                         vol.Optional(CONF_STT_DELEGATE): _STT_ENGINE,
                         vol.Optional(CONF_STT_FALLBACK): _STT_ENGINE,
                     }

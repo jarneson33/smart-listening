@@ -2,18 +2,14 @@
 
 This is where Smart Listening decides. An STT entity the pipeline transcribes
 with first; the gate decides whether the transcript was addressed to the
-assistant at all. Rejected speech in enforce mode is withheld -- an empty
+assistant at all. Rejected speech is withheld -- an empty
 transcript makes the pipeline raise ``stt-no-text-recognized``, so nothing is
 answered, spoken or saved to the chat history. The conversation agent
 (conversation.py) judges nothing: whatever reaches it is forwarded.
 
-Two modes, per config entry:
-
-* **shadow** -- the proxy transcribes, judges and logs what it *would* have
-  decided, then passes everything on. This is how a gate is tuned against real
-  household speech before it is allowed to withhold anything.
-* **enforce** -- the verdict is final: rejected speech never reaches the
-  conversation agent.
+There is deliberately no dry-run mode: a gate that logs rejections while
+forwarding them lets TV ghost wakes reach the agent with real side effects,
+and the decision log serves tuning just as well.
 
 Accepted speech is forwarded as the command it contains: a repeated address is
 removed ("hey jarvis, play X" -> "play X") and, when part of the assistant's
@@ -86,7 +82,6 @@ from .const import (
     CONF_NAMES,
     CONF_STT_DELEGATE,
     CONF_STT_FALLBACK,
-    CONF_STT_MODE,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
     DEVICE_RUN,
@@ -107,8 +102,6 @@ from .const import (
     RUN_MAX_AGE,
     SHORT_COMMANDS,
     STT_BUFFER_MAX_BYTES,
-    STT_MODE_ENFORCE,
-    STT_MODE_SHADOW,
     STT_SPEECH_TIMEOUT,
 )
 from .gates import (
@@ -368,7 +361,6 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         self._entry_id = entry.entry_id
         self._delegate_id = opts[CONF_STT_DELEGATE]
         self._fallback_id = opts.get(CONF_STT_FALLBACK) or ""
-        self._mode = opts[CONF_STT_MODE]
         # Satellite -> device, resolved on demand for whichever satellite was just
         # heard from; tests may pre-seed it.
         self._satellite_devices: dict[str, str | None] = {}
@@ -594,7 +586,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         self._classifier_streak(verdict)
         self._record(verdict, text, engine_used, ms, device_id=device_id, satellite=satellite)
 
-        if self._mode == STT_MODE_ENFORCE and not verdict.answer:
+        if not verdict.answer:
             # An empty transcript with a SUCCESS state: the pipeline raises
             # stt-no-text-recognized, so the speech is never answered, spoken or
             # saved to the chat history.
@@ -767,8 +759,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         reason: str | None = None,
     ) -> None:
         """One line per request in the decision log -- the same file the agent writes,
-        tagged layer="stt" so shadow runs can be compared against the agent's own
-        decisions line by line."""
+        tagged layer="stt" to tell them apart from the agent's own decisions."""
         if not self._decision_log:
             return
         model = ""
@@ -781,8 +772,6 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             "entry": self._entry_id,
             "stt": self.entity_id,
             "stt_engine": engine_used,
-            "mode": self._mode,
-            "shadow": self._mode == STT_MODE_SHADOW,
             "ms": ms,
             "text": text,
             "device": device_id,
@@ -834,6 +823,4 @@ async def async_setup_entry(
     opts = {**DEFAULTS, **entry.data, **entry.options}
     if not opts[CONF_STT_DELEGATE]:
         return  # no engine chosen: no gate; pipelines transcribe directly
-    if opts[CONF_STT_MODE] not in (STT_MODE_SHADOW, STT_MODE_ENFORCE):
-        _LOGGER.error("Smart Listening STT gate: unknown mode %r -- using shadow", opts[CONF_STT_MODE])
     async_add_entities([SmartListeningSTTProxy(entry, opts)])

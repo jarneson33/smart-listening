@@ -3,8 +3,8 @@
 Every request that reaches this agent is handed to the target conversation agent
 (then the backup, then the "isn't available" reply). Whether the speech was
 addressed to the assistant is decided once, upstream, by the entry's STT gate
-(stt_proxy.py): in enforce mode, speech the gate rejects never arrives here at
-all; in shadow mode the gate only observes. An entry without a gate forwards
+(stt_proxy.py): speech the gate rejects never arrives here at all. An entry
+without a gate forwards
 everything -- use Home Assistant's pipeline-level options (sentence triggers,
 "prefer handling commands locally") for anything that used to be handled here.
 

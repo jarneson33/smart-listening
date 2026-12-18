@@ -4,7 +4,9 @@ Status: largely realised. Shipped in 0.10.0, the STT gate is the only
 judge — the conversation agent keeps the plumbing (routing, health, reply service,
 late replies, the tracked context the gate peeks at) and forwards everything the gate
 accepts. The agent platform did not fully retire, and prefer-local moved to core's
-pipeline option.
+pipeline option. The planned Phase-1 shadow rollout was dropped before release: a gate
+that forwards rejections while logging them lets ghost wakes reach the agent with real
+side effects, and the decision log calibrates just as well -- the gate ships enforce-only, and its decision-log lines carry no `mode`/`shadow` fields (the phases below are the original plan, kept for history).
 Target: `smart_listening` becomes an **STT-proxy integration** (full replacement, not additive).
 The conversation-agent platform retires; the gate moves to the STT layer, where it is
 authoritative instead of advisory.
