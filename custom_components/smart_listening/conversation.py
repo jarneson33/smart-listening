@@ -1,40 +1,32 @@
-"""Smart Listening conversation agent.
+"""Smart Listening conversation agent -- a forwarder, not a judge.
 
-Requests a Voice PE started by itself on hearing speech (its "Smart Listening run"
-sensor is on) are judged: echo check, short commands, name match (with the wake word
-model's hint when the start of the speech was clipped), then the classifier. Requests
-meant for the assistant are passed to the target agent; the rest get an empty reply, so
-HA skips text-to-speech and saves nothing to the chat history.
+Every request that reaches this agent is handed to the target conversation agent
+(then the backup, then the "isn't available" reply). Whether the speech was
+addressed to the assistant is decided once, upstream, by the entry's STT gate
+(stt_proxy.py): speech the gate rejects never arrives here at all. An entry
+without a gate forwards
+everything -- use Home Assistant's pipeline-level options (sentence triggers,
+"prefer handling commands locally") for anything that used to be handled here.
 
-Wake word and button requests (run sensor off) are passed through unchanged.
-
-With "prefer handling commands locally" on, an accepted request is offered to the
-built-in agent first; only when it matches no intent does the request go to the
-target agent.
-
-If the target agent is missing, raises, times out or reports a server failure, the
-request goes to the backup agent; if that fails too, the assistant says it isn't
-available. Failures are written to the decision log, logged once in Home Assistant's
-log, and shown under Settings > Repairs until the agent answers again.
+What remains in the agent is plumbing and memory the STT gate borrows: target
+and backup selection with timeouts, health repair issues, the reply service
+that speaks from a Voice PE, late-reply routing, and the tracking (last reply
+text, open-microphone invitations, run starts) the gate peeks at through
+``stt_context`` while this agent answers the entry's requests.
 """
 
 from __future__ import annotations
 
 import asyncio
-import copy
-import difflib
 import json
 import logging
-import os
-import re
 import time
 from typing import Any, Literal
 
 from homeassistant.components import conversation
 from homeassistant.components.conversation.agent_manager import async_get_agent
-from homeassistant.components.conversation.const import HOME_ASSISTANT_AGENT
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import EVENT_STATE_CHANGED, MATCH_ALL, STATE_ON
+from homeassistant.const import EVENT_STATE_CHANGED, MATCH_ALL
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, intent
 from homeassistant.helpers import issue_registry as ir
@@ -42,111 +34,32 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from .classifier import make_classifier
 from .const import (
     AGENT_ISSUE_AFTER,
-    ASK_BACK_MIN_WORDS,
     CLASSIFIER_DISPLAY_NAMES,
-    CLASSIFIER_ISSUE_AFTER,
-    CONF_ADDRESS_THRESHOLD,
     CONF_AGENT_TIMEOUT,
     CONF_BACKUP_AGENT,
-    CONF_PREFER_LOCAL,
     CONF_CLASSIFIER,
-    CONF_CLASSIFIER_API_KEY,
-    CONF_CLASSIFIER_ENTITY,
-    CONF_CLASSIFIER_MODEL,
-    CONF_CLEF_FIELD,
-    CONF_CLASSIFIER_URL,
     CONF_DECISION_LOG,
-    CONF_FOLLOWUP_SECONDS,
-    CONF_FOLLOWUP_THRESHOLD,
     CONF_NAMES,
     CONF_TARGET_AGENT,
-    CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
-    DEVICE_RUN,
-    DEVICE_SWITCH,
     DEVICE_THINKING,
-    DEVICE_WAKE_WORD,
     DOMAIN,
-    ECHO_SIMILARITY,
-    HINT_BEFORE_RUN,
-    NAME_START_WINDOW,
-    ECHO_FILLERS,
-    ECHO_ADDRESSED_WORDS,
-    ECHO_MIN_WORDS,
-    ECHO_WINDOW,
-    OPEN_MIC_GAP,
-    OPEN_MIC_WINDOW,
     LOG_FILE,
-    LOG_MAX_BYTES,
-    NAME_ASK_THRESHOLD,
-    NAME_ONLY_POSITION,
-    NAME_THRESHOLD,
-    RUN_MAX_AGE,
-    SHORT_COMMANDS,
-    STOP_PHRASES,
-    STARTUP_CHECK_DELAY,
+    OPEN_MIC_GAP,
     REPLY_RECENT,
     REPLY_WAIT,
+    STARTUP_CHECK_DELAY,
     UNAVAILABLE_MESSAGE,
 )
+from .gates import append_line, issue_id, parse_names
 
 _LOGGER = logging.getLogger(__name__)
-
-_FILLERS = {"okay", "ok", "hey", "hello", "um", "uh", "please", "oh"}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
     async_add_entities([SmartListeningAgent(entry)])
-
-
-def parse_names(value: Any) -> tuple[str, ...]:
-    """'Nova, Alexa' -> ('Nova', 'Alexa')."""
-    if isinstance(value, (list, tuple)):
-        items = value
-    else:
-        items = re.split(r"[,\n]", str(value or ""))
-    return tuple(n.strip() for n in items if n and n.strip())
-
-
-def _name_match(text: str, names: tuple[str, ...]) -> tuple[float, str | None, int, str]:
-    """Best fuzzy match of an assistant name: score, name, word position, words after it."""
-    words = re.findall(r"[a-z]+", text.lower())
-    best, best_name, pos, rest = 0.0, None, -1, ""
-    for name in names:
-        target = re.sub(r"[^a-z]", "", name.lower())
-        for i in range(len(words)):
-            for k in (1, 2):
-                if i + k <= len(words):
-                    r = difflib.SequenceMatcher(None, "".join(words[i : i + k]), target).ratio()
-                    if r > best:
-                        best, best_name, pos = r, name, i
-                        rest = " ".join(
-                            w for j, w in enumerate(words) if not i <= j < i + k and w not in _FILLERS
-                        )
-    return round(best, 2), best_name, pos, rest
-
-
-def _local_fallthrough(result: conversation.ConversationResult) -> str | None:
-    """Why the built-in agent could not handle this request, or None to keep its answer.
-
-    Mirrors Home Assistant's default agent, which treats these error codes as "the
-    sentence did not apply" and hands the request to the next agent (its
-    _MATCH_ERROR_CODES): NO_INTENT_MATCH — nothing matched; NO_VALID_TARGETS — an
-    intent matched but no area/device/entity did (e.g. "what's the weather?" with no
-    weather entity exposed). FAILED_TO_HANDLE is deliberately NOT a fall-through: a
-    matched intent that failed to act ("the garage door is jammed") is a real answer.
-    """
-    response = result.response
-    if response.response_type != intent.IntentResponseType.ERROR:
-        return None
-    if response.error_code == intent.IntentResponseErrorCode.NO_INTENT_MATCH:
-        return "no intent matched"
-    if response.error_code == intent.IntentResponseErrorCode.NO_VALID_TARGETS:
-        return "no matching entities"
-    return None
 
 
 def _speech(result: conversation.ConversationResult) -> str:
@@ -156,133 +69,8 @@ def _speech(result: conversation.ConversationResult) -> str:
         return ""
 
 
-def _silent(user_input: conversation.ConversationInput) -> conversation.ConversationResult:
-    """Empty reply: HA skips text-to-speech and does not save the chat log."""
-    response = intent.IntentResponse(language=user_input.language)
-    response.async_set_speech("")
-    return conversation.ConversationResult(
-        response=response, conversation_id=user_input.conversation_id, continue_conversation=False
-    )
-
-
-def _words(text: str) -> list[str]:
-    return [w for w in (re.sub(r"[^a-z0-9']", "", t.lower()) for t in text.split())]
-
-
-def _remove_echo(text: str, said: str) -> tuple[str, int]:
-    """Take out of a transcript every run of ECHO_MIN_WORDS or more words copied from what
-    the assistant just said (heard back from the speaker), wherever it is: "Did you want me
-    to switch them off? Stop. Also, are we lighting candles?" after that reply gives "Stop.".
-    Returns the rest (original wording) and how many words were taken out."""
-    tokens = text.split()
-    target = [w for w in _words(said) if w]
-    if len(target) < ECHO_MIN_WORDS:
-        return text, 0
-    keep = list(range(len(tokens)))
-    removed = 0
-    while True:
-        # Each pass takes out the copies it finds; a reply heard twice needs a second pass.
-        words = [re.sub(r"[^a-z0-9']", "", tokens[i].lower()) for i in keep]
-        idx = [k for k, w in enumerate(words) if w]  # punctuation-only tokens don't count
-        sm = difflib.SequenceMatcher(None, [words[k] for k in idx], target, autojunk=False)
-        drop: set[int] = set()
-        for block in sm.get_matching_blocks():
-            if block.size >= ECHO_MIN_WORDS:
-                drop.update(idx[block.a + j] for j in range(block.size))
-        if not drop:
-            break
-        removed += len(drop)
-        keep = [i for k, i in enumerate(keep) if k not in drop]
-    rest = " ".join(tokens[i] for i in keep)
-    if removed:
-        rest = rest.strip(" ,;:")
-    return rest, removed
-
-
-def _only_fillers(text: str) -> bool:
-    return all(w in ECHO_FILLERS for w in _words(text) if w)
-
-
-_STOP_RE = re.compile(
-    r"(?:^|(?<=[\s.,!?]))(?<![a-z'])("
-    + "|".join(re.escape(p).replace(r"\ ", r"\s+") for p in sorted(STOP_PHRASES, key=len, reverse=True))
-    + r")(?:[\s,]+please)?\s*(?:[.,!?]|$)",
-    re.IGNORECASE,
-)
-_NEGATIONS = ("don't", "dont", "do not", "not", "never", "can't", "cant", "won't", "wont", "didn't", "didnt")
-
-
-def _is_stop(text: str, names: tuple[str, ...]) -> bool:
-    """True if a sentence ends with a stop phrase ("Stop.", "Shut up!", "Stop, Lorelai."),
-    not "Stop the music" or "Don't stop."."""
-    clean = text
-    for name in names:
-        clean = re.sub(rf"\b{re.escape(name)}\b", "", clean, flags=re.IGNORECASE)
-    for m in _STOP_RE.finditer(clean):
-        before = clean[: m.start()].rstrip(" ,").lower()
-        if not any(before.endswith(n) for n in _NEGATIONS):
-            return True
-    return False
-
-
-def _spoken(user_input: conversation.ConversationInput, speech: str) -> conversation.ConversationResult:
-    response = intent.IntentResponse(language=user_input.language)
-    response.async_set_speech(speech)
-    return conversation.ConversationResult(
-        response=response, conversation_id=user_input.conversation_id, continue_conversation=False
-    )
-
-
-_LEADING_FILLER = re.compile(r"^(?:hey|hello|hi|ok|okay|oh|um|uh)\b[\s,.!]*", re.IGNORECASE)
-_LEADING_FILLER_WORDS = {"hey", "hello", "hi", "ok", "okay", "oh", "um", "uh"}
-
-
-def _strip_name(text: str, names: tuple[str, ...]) -> str:
-    """The request without the assistant's name: "Lorelai, set a timer for 10 seconds"
-    -> "set a timer for 10 seconds". Same fuzzy match as _name_match; digits are kept."""
-    words = list(re.finditer(r"[A-Za-z]+", text))
-    best, span = 0.0, None
-    for name in names:
-        target = re.sub(r"[^a-z]", "", name.lower())
-        for i in range(len(words)):
-            for k in (1, 2):
-                if i + k <= len(words):
-                    joined = "".join(w.group(0).lower() for w in words[i : i + k])
-                    ratio = difflib.SequenceMatcher(None, joined, target).ratio()
-                    if ratio > best:
-                        best, span = ratio, (words[i].start(), words[i + k - 1].end())
-    if span is None or best < NAME_THRESHOLD:
-        return text.strip()
-    out = text[: span[0]] + text[span[1] :]
-    out = re.sub(r"^[\s,.!?:;-]+", "", out)
-    out = _LEADING_FILLER.sub("", out)
-    out = re.sub(r"\s*,\s*([.!?])", r"\1", out)
-    out = re.sub(r"\s+", " ", out).strip(" ,")
-    return out
-
-
-def strip_addressed_name(text: str, names: tuple[str, ...]) -> str:
-    """The request without a name that opens it: "hey jarvis, play X" -> "play X".
-
-    Strips only when the fuzzy-matched name starts the request (or follows a single
-    filler such as "hey") and words remain after it, so a request about something
-    named like the assistant ("play Jarvis") is passed through untouched.
-    """
-    score, _, pos, rest = _name_match(text, names)
-    if score < NAME_THRESHOLD or pos < 0 or pos > 1:
-        return text
-    if pos == 1:
-        first = re.findall(r"[a-z]+", text.lower())
-        if not first or first[0] not in _LEADING_FILLER_WORDS:
-            return text
-    if not rest.strip(" .,!?"):
-        return text
-    stripped = _strip_name(text, names)
-    return stripped if stripped.strip(" .,!?") else text
-
-
 def _unavailable(user_input: conversation.ConversationInput, name: str) -> conversation.ConversationResult:
-    """Spoken reply when no agent could answer an accepted request."""
+    """Spoken reply when no agent could answer a forwarded request."""
     response = intent.IntentResponse(language=user_input.language)
     response.async_set_error(intent.IntentResponseErrorCode.UNKNOWN, UNAVAILABLE_MESSAGE.format(name=name))
     return conversation.ConversationResult(
@@ -290,21 +78,8 @@ def _unavailable(user_input: conversation.ConversationInput, name: str) -> conve
     )
 
 
-def issue_id(kind: str, entry_id: str) -> str:
-    """Repair issue id for an entry ("agent" or "classifier")."""
-    return f"{kind}_unavailable_{entry_id}"
-
-
-def _append(path: str, line: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    if os.path.exists(path) and os.path.getsize(path) > LOG_MAX_BYTES:
-        os.replace(path, path + ".1")
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
-
-
 class SmartListeningAgent(conversation.ConversationEntity):
-    """Conversation agent that answers only the speech meant for its assistant."""
+    """Forwards every request to the target agent, with backup, health and reply routing."""
 
     _attr_has_entity_name = False
     _attr_supported_features = conversation.ConversationEntityFeature.CONTROL
@@ -313,7 +88,6 @@ class SmartListeningAgent(conversation.ConversationEntity):
         opts = {**DEFAULTS, **entry.data, **entry.options}
         self._target_agent: str = opts[CONF_TARGET_AGENT]
         self._backup_agent: str = opts.get(CONF_BACKUP_AGENT) or ""
-        self._prefer_local: bool = bool(opts[CONF_PREFER_LOCAL])
         self._agent_timeout = float(opts[CONF_AGENT_TIMEOUT])
         self._entry_id = entry.entry_id
         self._title = entry.title
@@ -322,28 +96,11 @@ class SmartListeningAgent(conversation.ConversationEntity):
         self._agent_failures = 0
         self._agent_issue = False
         self._agent_cleared = False
-        self._classifier_failures = 0
-        self._classifier_issue = False
-        self._classifier_cleared = False
         self._cancel_startup_check = None
-        self._names = parse_names(opts[CONF_NAMES])
-        first, others = self._names[0], self._names[1:]
-        # How the classifier is told the assistant's name.
-        self._assistant = f"{first} (also called {', '.join(others)})" if others else first
-        self._address_threshold = float(opts[CONF_ADDRESS_THRESHOLD])
-        self._wake_word_threshold = float(opts[CONF_WAKE_WORD_THRESHOLD])
-        self._followup_threshold = float(opts[CONF_FOLLOWUP_THRESHOLD])
-        self._followup_seconds = float(opts[CONF_FOLLOWUP_SECONDS])
-        self._decision_log = bool(opts[CONF_DECISION_LOG])
+        names = parse_names(opts.get(CONF_NAMES) or "")
+        self._names = names
         self._classifier_kind = opts[CONF_CLASSIFIER]
-        self._classifier_opts = (
-            opts[CONF_CLASSIFIER_URL],
-            opts[CONF_CLASSIFIER_MODEL],
-            opts[CONF_CLASSIFIER_API_KEY],
-            opts.get(CONF_CLEF_FIELD, "question"),
-            opts.get(CONF_CLASSIFIER_ENTITY, ""),
-        )
-        self._classifier = None
+        self._decision_log = bool(opts[CONF_DECISION_LOG])
         self._attr_unique_id = entry.entry_id
         # Named like MCP Assist agents ("OpenClaw - Lorelai"), with a service device.
         self._attr_name = f"Smart Listening - {entry.title}"
@@ -359,8 +116,6 @@ class SmartListeningAgent(conversation.ConversationEntity):
         self._last_reply: dict[str, tuple[float, str]] = {}
         # assist_satellite entity_id -> when it last started listening (start of a run)
         self._run_started: dict[str, Any] = {}
-        # Seconds into the run of a wake word hint that came too late to count, per device.
-        self._late_hint: dict[str, float] = {}
         # assist_satellite entity_id -> when it last stopped "responding" (a reply ended),
         # and whether its latest run started straight after that (HA's open microphone).
         self._reply_ended: dict[str, Any] = {}
@@ -373,10 +128,14 @@ class SmartListeningAgent(conversation.ConversationEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self._classifier = make_classifier(self.hass, self._classifier_kind, *self._classifier_opts)
         agents = self.hass.data.setdefault(DOMAIN, {}).setdefault("agents", {})
         agents[self.entity_id] = self
         self.async_on_remove(lambda: agents.pop(self.entity_id, None))
+        # Also findable by config entry, so the entry's STT proxy (stt_proxy.py) can
+        # peek at what this agent has been tracking for a device.
+        by_entry = self.hass.data.setdefault(DOMAIN, {}).setdefault("agents_by_entry", {})
+        by_entry[self._entry_id] = self
+        self.async_on_remove(lambda: by_entry.pop(self._entry_id, None))
 
         @callback
         def _is_listening(event_data) -> bool:
@@ -494,54 +253,11 @@ class SmartListeningAgent(conversation.ConversationEntity):
                 return ent.entity_id
         return None
 
-    def _is_speech_run(self, device_id: str | None) -> bool:
-        """True if the device started this request itself on hearing speech."""
-        run = self._device_entity(device_id, DEVICE_RUN)
-        state = self.hass.states.get(run) if run else None
-        if state is None:
-            return False
-        switch = self._device_entity(device_id, DEVICE_SWITCH)
-        sw = self.hass.states.get(switch) if switch else None
-        switch_on = sw is not None and sw.state == STATE_ON
-        if state.state != STATE_ON:
-            # A flag switched off after this run started was cleared by the end of the
-            # previous run (back-to-back runs), so this is still a speech run. Button
-            # requests clear the flag before they start, so they are not caught here.
-            started = self._run_started.get(self._satellite(device_id) or "")
-            return switch_on and started is not None and state.last_changed > started
-        # While the device's switch is on, an "on" flag always counts, however old: the
-        # firmware keeps it on through back-to-back runs, and a run cut off by a restart
-        # leaves it on, so its last_changed is not the start of this run.
-        if switch_on:
-            return True
-        return (dt_util.utcnow() - state.last_changed).total_seconds() < RUN_MAX_AGE
-
-    def _wake_hint(self, device_id: str | None) -> str | None:
-        """Assistant name the device's wake word model heard during this run."""
-        entity = self._device_entity(device_id, DEVICE_WAKE_WORD)
-        state = self.hass.states.get(entity) if entity else None
-        if state is None or (dt_util.utcnow() - state.last_changed).total_seconds() >= RUN_MAX_AGE:
-            return None
-        heard = state.state.strip().lower()
-        name = next((n for n in self._names if n.lower() in heard), None)
-        if name is None:
-            return None
-        # The name opens a request. Heard seconds into someone talking (TV, a
-        # conversation), it is a false wake: "Alexa" 14 s into a run turned "Lighters."
-        # into "Alexa, Lighters." and was answered (live 2026-11-16 18:27).
-        started = self._run_started.get(self._satellite(device_id) or "")
-        if started is not None:
-            after = (state.last_changed - started).total_seconds()
-            if after > NAME_START_WINDOW or after < -HINT_BEFORE_RUN:
-                self._late_hint[device_id or ""] = round(after, 1)
-                return None
-        return name
-
     def _show_thinking(self, device_id: str | None) -> None:
-        """Ask the device to show its thinking LEDs now that the request is accepted."""
+        """Ask the device to show its thinking LEDs now that the request is being answered."""
         if entity := self._device_entity(device_id, DEVICE_THINKING):
             self.hass.async_create_task(
-                self.hass.services.async_call("button", "press", {"entity_id": entity}, blocking=False)
+                self.hass.services.async_call("button", "press", {"entity_id": entity}, blocking=False)  # noqa: S106
             )
 
     # Requests -------------------------------------------------------------------------
@@ -582,21 +298,9 @@ class SmartListeningAgent(conversation.ConversationEntity):
     async def _forward(
         self, user_input: conversation.ConversationInput
     ) -> tuple[conversation.ConversationResult, dict[str, Any]]:
-        """Hand the request to the local intents (when preferred), then the target
-        agent, then the backup; never fail silently."""
+        """Hand the request to the target agent, then the backup; never fail silently."""
         info: dict[str, Any] = {}
-        result: conversation.ConversationResult | None = None
-        err: str | None = None
-        if self._prefer_local and self._target_agent != HOME_ASSISTANT_AGENT:
-            local, local_err = await self._call_agent(HOME_ASSISTANT_AGENT, user_input)
-            reason = local_err if local_err is not None else _local_fallthrough(local)
-            if reason is None:
-                info["answered_by"] = "local intents"
-                result = local
-            else:
-                info["local_first"] = reason
-        if result is None:
-            result, err = await self._call_agent(self._target_agent, user_input)
+        result, err = await self._call_agent(self._target_agent, user_input)
         if err is None:
             info.setdefault("answered_by", self._target_agent)
         else:
@@ -608,22 +312,12 @@ class SmartListeningAgent(conversation.ConversationEntity):
                 else:
                     info["backup_error"] = backup_err
             if result is None:
-                result = _unavailable(user_input, self._names[0])
+                result = _unavailable(user_input, self._names[0] if self._names else self._title)
                 info["answered_by"] = None
         self._agent_health(err, info)
         if user_input.device_id:
             self._last_reply[user_input.device_id] = (time.monotonic(), _speech(result))
         return result, info
-
-    def _open_mic(self, device_id: str | None) -> str | None:
-        """Why this run is Home Assistant's open microphone after our reply ("reply"),
-        or None (a button press, or nothing kept open). Used up either way."""
-        invited = self._invited.pop(device_id or "", None)
-        if invited is None or time.monotonic() - invited[0] > OPEN_MIC_WINDOW:
-            return None
-        if not self._run_after_reply.get(self._satellite(device_id) or ""):
-            return None
-        return invited[1]
 
     # Speaker routing ---------------------------------------------------------------------
 
@@ -700,76 +394,41 @@ class SmartListeningAgent(conversation.ConversationEntity):
         return {"satellite": satellite, "speaker": "voice_pe"}
 
     async def async_process(self, user_input: conversation.ConversationInput) -> conversation.ConversationResult:
+        """Forward the request. Judging happens upstream, at the entry's STT gate."""
         if user_input.device_id:
             self._last_process[user_input.device_id] = dt_util.utcnow()
-        if not self._is_speech_run(user_input.device_id):
-            why = self._open_mic(user_input.device_id)
-            if why == "reply":
-                # Judged like speech, with the follow-up check always asked.
-                rec = await self._assess(user_input, invited=True)
-                rec["kind"] = "open_mic"
-                if rec.get("reason") == "stop":
-                    return self._stop(user_input, rec)
-                if not rec["answer"]:
-                    self._log(rec)
-                    return _silent(user_input)
-                return await self._answer(user_input, rec)
-            rec = {"kind": "passthrough", "device_id": user_input.device_id, "text": user_input.text}
-            result, info = await self._forward(user_input)
-            rec.update(info)
-            rec["reply"] = _speech(result)[:300]
-            result = self._note_invitation(user_input, result, rec)
-            self._log(rec)
-            return result
+        self._show_thinking(user_input.device_id)
+        result, _info = await self._forward(user_input)
+        return self._note_invitation(user_input, result)
 
-        rec = await self._assess(user_input)
-        if not rec["answer"]:
-            self._log(rec)
-            return _silent(user_input)
-        return await self._answer(user_input, rec)
+    def stt_context(self, device_id: str | None) -> dict[str, Any] | None:
+        """What an STT proxy gating this entry needs to know about one device.
 
-    def _stop(
-        self, user_input: conversation.ConversationInput, rec: dict[str, Any]
-    ) -> conversation.ConversationResult:
-        """"Stop." in a follow-up: say nothing and close the microphone."""
-        self._invited.pop(user_input.device_id or "", None)
-        self._log({**rec, "answer": False, "reason": "stop"})
-        return _silent(user_input)
+        While this agent answers the entry's requests it tracks the last reply (its text
+        and when it ended), open-microphone invitations and run starts itself; the proxy
+        peeks here instead of duplicating that tracking. Callers fall back to their own
+        satellite listeners when this agent is gone -- they know timing but not reply
+        text. None when the device is unknown."""
+        if not device_id:
+            return None
+        prev = self._last_reply.get(device_id)
+        invited = self._invited.get(device_id)
+        sat = self._satellite(device_id) or ""
+        return {
+            "reply_text": prev[1] if prev else "",
+            "reply_age": round(time.monotonic() - prev[0], 1) if prev else None,
+            "invited_age": round(time.monotonic() - invited[0], 1) if invited else None,
+            "run_after_reply": bool(self._run_after_reply.get(sat)),
+            "run_started": sat in self._run_started,
+        }
 
     def _note_invitation(
-        self, user_input: conversation.ConversationInput, result: conversation.ConversationResult, rec: dict[str, Any]
+        self, user_input: conversation.ConversationInput, result: conversation.ConversationResult
     ) -> conversation.ConversationResult:
-        """Keep the microphone open when the agent asks to continue, and judge the run Home
-        Assistant opens next as a possible follow-up."""
-        if not user_input.device_id or not _speech(result):
-            return result
-        if result.continue_conversation:
+        """Track when the target agent asks to keep the microphone open, so the STT gate
+        can treat the run Home Assistant opens next as a possible follow-up."""
+        if user_input.device_id and _speech(result) and result.continue_conversation:
             self._invited[user_input.device_id] = (time.monotonic(), "reply")
-            rec["continue"] = True
-        return result
-
-    async def _answer(
-        self, user_input: conversation.ConversationInput, rec: dict[str, Any]
-    ) -> conversation.ConversationResult:
-        if rec.get("request") and rec["request"] != user_input.text:
-            # The speaker heard back was taken out: pass on only what the person said.
-            user_input = copy.copy(user_input)
-            user_input.text = rec["request"]
-        # The name opened the request ("hey jarvis, play X"): the target agent and any
-        # automations matching on the request should see the command, not the address.
-        stripped = strip_addressed_name(user_input.text, self._names)
-        if stripped != user_input.text:
-            user_input = copy.copy(user_input)
-            user_input.text = stripped
-            rec["name_stripped"] = stripped
-        self._show_thinking(user_input.device_id)
-        start = time.monotonic()
-        result, info = await self._forward(user_input)
-        rec.update(info)
-        rec["reply"] = _speech(result)[:300]
-        rec["agent_ms"] = round((time.monotonic() - start) * 1000)
-        result = self._note_invitation(user_input, result, rec)
-        self._log(rec)
         return result
 
     # Health: warnings and repair issues -----------------------------------------------
@@ -796,7 +455,7 @@ class SmartListeningAgent(conversation.ConversationEntity):
                 self._title,
                 self._target_agent,
                 err,
-                f"answered by the backup {answered}" if answered else f"replied that {self._names[0]} isn't available",
+                f"answered by the backup {answered}" if answered else f"replied that {self._title} isn't available",
             )
         if not self._agent_issue and (err == "not found" or self._agent_failures >= AGENT_ISSUE_AFTER):
             self._raise_agent_issue()
@@ -813,159 +472,22 @@ class SmartListeningAgent(conversation.ConversationEntity):
         )
         self._agent_issue = True
 
-    def _classifier_health(self, rec: dict[str, Any]) -> None:
-        results = [r for r in (rec.get("address"), rec.get("followup")) if r]
-        if not results:
-            return
-        errors = [r["error"] for r in results if "error" in r]
-        if not errors:
-            if self._classifier_failures:
-                _LOGGER.info("Smart Listening %s: the classifier is answering again", self._title)
-            self._classifier_failures = 0
-            if self._classifier_issue or not self._classifier_cleared:
-                ir.async_delete_issue(self.hass, DOMAIN, issue_id("classifier", self._entry_id))
-                self._classifier_issue = False
-                self._classifier_cleared = True
-            return
-        self._classifier_failures += 1
-        if self._classifier_failures == 1:
-            _LOGGER.warning(
-                "Smart Listening %s: the classifier failed (%s); judging by the name position until it answers",
-                self._title,
-                errors[0],
-            )
-        if not self._classifier_issue and self._classifier_failures >= CLASSIFIER_ISSUE_AFTER:
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                issue_id("classifier", self._entry_id),
-                is_fixable=False,
-                severity=ir.IssueSeverity.WARNING,
-                translation_key="classifier_unavailable",
-                translation_placeholders={"assistant": self._title},
-            )
-            self._classifier_issue = True
-
-    async def _assess(self, user_input: conversation.ConversationInput, invited: bool = False) -> dict[str, Any]:
-        text = user_input.text.strip()
-        score, name, pos, rest = _name_match(text, self._names)
-        self._late_hint.pop(user_input.device_id or "", None)
-        hint = self._wake_hint(user_input.device_id)
-        late = self._late_hint.pop(user_input.device_id or "", None)
-        if hint and score < NAME_THRESHOLD:
-            # The start of the speech (the name) was clipped; the wake word model heard it.
-            text = f"{hint}, {text}"
-            score, name, pos, rest = _name_match(text, self._names)
-        rec: dict[str, Any] = {
-            "kind": "speech",
-            "device_id": user_input.device_id,
-            "text": text,
-            "name": name,
-            "name_score": score,
-            "name_pos": pos,
-            "wake_hint": hint,
-            "classifier": self._classifier_kind,
-        }
-        if late is not None:
-            rec["late_hint"] = late
-
-        prev = self._last_reply.get(user_input.device_id or "")
-        in_followup = False
-        if prev is not None:
-            rec["since_reply"] = round(time.monotonic() - prev[0], 1)
-            # An open-mic run after a reply that asked to keep listening is always a
-            # possible follow-up, however long the reply took to play.
-            in_followup = bool(prev[1]) and (invited or rec["since_reply"] <= self._followup_seconds)
-            # An echo is the reply heard back soon after it was spoken. Speech that starts
-            # with the name, or that the wake word model heard the name in, is a person
-            # talking to the assistant ("Lorelai, set a timer for 10 seconds" after
-            # "Timer set for 10 seconds."), not the reply.
-            addressed = hint is not None or (score >= NAME_THRESHOLD and pos == 0)
-            if prev[1] and rec["since_reply"] <= ECHO_WINDOW:
-                if not addressed and difflib.SequenceMatcher(None, text.lower(), prev[1].lower()).ratio() >= ECHO_SIMILARITY:
-                    return {**rec, "answer": False, "reason": "echo of last reply"}
-                # Part of the reply heard back, with the person talking over it: judge only
-                # what is left ("...one of them? Stop. Also, lighters..." gives "Stop.").
-                rest_text, removed = _remove_echo(text, prev[1])
-                if removed and addressed:
-                    # The name opens it: the person may be repeating the reply's words
-                    # ("Lorelai, turn off the kitchen lights"). Only a long copy with nothing
-                    # but the name left is the reply heard back (the wake word model can hear
-                    # the name in the reply, live 2026-11-09 09:09).
-                    if removed >= ECHO_ADDRESSED_WORDS and _only_fillers(_strip_name(rest_text, self._names)):
-                        return {**rec, "answer": False, "echo_words": removed, "reason": "echo of last reply"}
-                    removed = 0
-                if removed:
-                    rec["echo_words"] = removed
-                    rec["request"] = rest_text
-                    if invited and _is_stop(rest_text, self._names):
-                        return {**rec, "answer": False, "reason": "stop"}
-                    if _only_fillers(rest_text):
-                        return {**rec, "answer": False, "reason": "echo of last reply"}
-                    text = rest_text
-                    score, name, pos, rest = _name_match(text, self._names)
-                    rec.update(name=name, name_score=score, name_pos=pos)
-        if invited and _is_stop(text, self._names):
-            return {**rec, "answer": False, "reason": "stop"}
-
-        named = score >= NAME_THRESHOLD
-        if named and not rest.strip(" .,!?"):
-            # Fork change: the name on its own is ignored, exactly like ignored side talk —
-            # no "Hi, how can I help?" greeting (upstream greets and opens the mic here).
-            return {**rec, "answer": False, "reason": "name only"}
-        if named and rest.strip(" .,!?") in SHORT_COMMANDS:
-            return {**rec, "answer": True, "reason": "short command"}
-
-        if self._classifier is None:
-            if named and 0 <= pos < NAME_ONLY_POSITION:
-                return {**rec, "answer": True, "reason": "name at start"}
-            return {**rec, "answer": False}
-
-        if invited or score >= NAME_ASK_THRESHOLD:
-            rec["address"] = await self._classifier.address(text, self._assistant)
-        if in_followup:
-            rec["followup"] = await self._classifier.followup(prev[1], text, self._assistant)
-        self._classifier_health(rec)
-
-        yes = (rec.get("address") or {}).get("p", 0.0)
-        fup = (rec.get("followup") or {}).get("p", 0.0)
-        if named and "error" in (rec.get("address") or {}):
-            return {**rec, "answer": 0 <= pos < NAME_ONLY_POSITION, "reason": "classifier failed, name position"}
-        if named and yes >= self._address_threshold:
-            return {**rec, "answer": True, "reason": "name + classifier"}
-        if hint and named and yes >= self._wake_word_threshold:
-            # The wake word model heard the name too: direct address is very likely.
-            return {**rec, "answer": True, "reason": "wake word + classifier"}
-        if fup >= self._followup_threshold:
-            return {**rec, "answer": True, "reason": "follow-up"}
-        if (
-            invited
-            and len(text.split()) >= ASK_BACK_MIN_WORDS
-            and yes >= self._address_threshold
-        ):
-            # The agent asked to keep listening and the request came back restated but
-            # nameless ("Jarvis, Service, what is the weather…" → "I don't have a device
-            # named Service" → "What is the weather going to be tomorrow?"). Inside the
-            # window it opened, a confidently addressed request is the answer to the
-            # ask-back — live 2026-12-17 22:10, where the follow-up vote split 0.55/0.45
-            # and a 0.94 address score went unused because no name was repeated.
-            return {**rec, "answer": True, "reason": "ask-back"}
-        return {**rec, "answer": False}
-
-    # Decision log ---------------------------------------------------------------------
+    # Log -------------------------------------------------------------------------------
 
     def _log(self, rec: dict[str, Any]) -> None:
-        _LOGGER.debug("decision: %s", rec)
+        """One line to the decision log. The STT gate writes the judging decisions; the
+        agent only records the late replies it was asked to speak."""
+        _LOGGER.debug("late reply: %s", rec)
         if not self._decision_log:
             return
         line = json.dumps(
-            {"ts": dt_util.now().isoformat(timespec="seconds"), "agent": self.entity_id, **rec},
+            {"ts": dt_util.now().isoformat(timespec="seconds"), "layer": "agent", "agent": self.entity_id, **rec},
             ensure_ascii=False,
         )
         self.hass.async_create_background_task(self._write(line), "smart_listening log")
 
     async def _write(self, line: str) -> None:
         try:
-            await self.hass.async_add_executor_job(_append, self.hass.config.path(LOG_FILE), line)
+            await self.hass.async_add_executor_job(append_line, self.hass.config.path(LOG_FILE), line)
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Could not write the decision log")

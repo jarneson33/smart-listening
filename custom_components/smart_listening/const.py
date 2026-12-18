@@ -8,7 +8,7 @@ DOMAIN = "smart_listening"
 CONF_TARGET_AGENT = "target_agent"
 # Tried when the target agent is missing, raises, times out or reports a server failure.
 CONF_BACKUP_AGENT = "backup_agent"
-CONF_PREFER_LOCAL = "prefer_local"
+
 # Seconds an agent may take before it counts as failed.
 CONF_AGENT_TIMEOUT = "agent_timeout"
 CONF_NAMES = "assistant_names"
@@ -30,6 +30,12 @@ CONF_WAKE_WORD_THRESHOLD = "wake_word_threshold"
 CONF_FOLLOWUP_THRESHOLD = "followup_threshold"
 CONF_FOLLOWUP_SECONDS = "followup_seconds"
 CONF_DECISION_LOG = "decision_log"
+
+# --- STT proxy (optional second gate in front of the Assist pipeline) --------------
+# The speech-to-text entity that does the actual transcription.
+CONF_STT_DELEGATE = "stt_delegate"
+# Optional second engine, used when the delegate fails on a request.
+CONF_STT_FALLBACK = "stt_fallback"
 
 # Classifier backends
 CLASSIFIER_CLEF = "clef"
@@ -79,7 +85,6 @@ CLASSIFIER_DEFAULTS = {
 
 DEFAULTS = {
     CONF_BACKUP_AGENT: "",
-    CONF_PREFER_LOCAL: False,
     CONF_AGENT_TIMEOUT: 60,
     CONF_CLASSIFIER: CLASSIFIER_NAME_ONLY,
     CONF_CLASSIFIER_URL: "",
@@ -96,8 +101,12 @@ DEFAULTS = {
     # Speech this soon after a reply is checked as a possible follow-up (0 turns it off).
     CONF_FOLLOWUP_SECONDS: 20,
     # Write every decision, with its transcript, to LOG_FILE. Off by default: it records
-    # what people in the house say.
+    # what people in the house say. The STT gate writes the judging decisions; the agent
+    # records only the late replies it was asked to speak.
     CONF_DECISION_LOG: False,
+    # No gate until the entry picks a transcription engine.
+    CONF_STT_DELEGATE: "",
+    CONF_STT_FALLBACK: "",
 }
 
 CLASSIFIER_TIMEOUT = 30
@@ -175,3 +184,14 @@ STOP_PHRASES = (
 
 LOG_FILE = "smart_listening/decisions.jsonl"
 LOG_MAX_BYTES = 20_000_000
+
+# STT proxy timing. One transcription may take this long before the fallback engine
+# (or an error) takes over.
+STT_SPEECH_TIMEOUT = 30
+# Audio kept in memory per request, for replaying to the fallback engine (~60 s of
+# 16 kHz 16-bit mono). Beyond this the buffer stops growing and a failed primary
+# cannot be replayed.
+STT_BUFFER_MAX_BYTES = 2_000_000
+# The delegate engine may load late (like agents); retry resolving it this often.
+STT_RESOLVE_TRIES = 12
+STT_RESOLVE_DELAY = 5

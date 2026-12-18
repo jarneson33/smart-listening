@@ -37,7 +37,6 @@ from .const import (
     CONF_ADDRESS_THRESHOLD,
     CONF_AGENT_TIMEOUT,
     CONF_BACKUP_AGENT,
-    CONF_PREFER_LOCAL,
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_ACCOUNT,
     CONF_CLASSIFIER_API_KEY,
@@ -49,6 +48,8 @@ from .const import (
     CONF_FOLLOWUP_SECONDS,
     CONF_FOLLOWUP_THRESHOLD,
     CONF_NAMES,
+    CONF_STT_DELEGATE,
+    CONF_STT_FALLBACK,
     CONF_TARGET_AGENT,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
@@ -81,6 +82,8 @@ _TIMEOUT = selector.NumberSelector(
     )
 )
 _BOOL = selector.BooleanSelector()
+# The STT gate's transcription engines, picked from what is registered.
+_STT_ENGINE = selector.EntitySelector(selector.EntitySelectorConfig(domain="stt"))
 
 
 def _decision_models(hass) -> list[dict[str, str]]:
@@ -102,6 +105,12 @@ def _validate_basics(data: dict[str, Any], errors: dict[str, str]) -> None:
         errors[CONF_TARGET_AGENT] = "target_is_self"
     if (data.get(CONF_BACKUP_AGENT) or "").startswith("conversation.smart_listening"):
         errors[CONF_BACKUP_AGENT] = "backup_is_self"
+
+
+def _validate_stt(data: dict[str, Any], errors: dict[str, str]) -> None:
+    """The gate exists when an engine is chosen; it just needs a sensible fallback."""
+    if data.get(CONF_STT_FALLBACK) and data.get(CONF_STT_FALLBACK) == data.get(CONF_STT_DELEGATE):
+        errors[CONF_STT_FALLBACK] = "fallback_is_delegate"
 
 
 def _clear_omitted(user_input: dict[str, Any], candidate: dict[str, Any], keys: tuple[str, ...]) -> None:
@@ -358,6 +367,7 @@ class SmartListeningOptionsFlow(OptionsFlow):
             _clear_omitted(user_input, candidate, (CONF_BACKUP_AGENT,))
             _switch_classifier(current, candidate)
             _validate_basics(candidate, errors)
+            _validate_stt(candidate, errors)
             if not errors:
                 if candidate[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
                     return self._finish(candidate)
@@ -370,7 +380,6 @@ class SmartListeningOptionsFlow(OptionsFlow):
                     {
                         vol.Required(CONF_TARGET_AGENT): _AGENT,
                         vol.Optional(CONF_BACKUP_AGENT): _AGENT,
-                        vol.Required(CONF_PREFER_LOCAL): _BOOL,
                         vol.Required(CONF_AGENT_TIMEOUT): _TIMEOUT,
                         vol.Required(CONF_NAMES): _TEXT,
                         vol.Required(CONF_CLASSIFIER): _CLASSIFIER,
@@ -379,6 +388,8 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Required(CONF_FOLLOWUP_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_FOLLOWUP_SECONDS): _SECONDS,
                         vol.Required(CONF_DECISION_LOG): _BOOL,
+                        vol.Optional(CONF_STT_DELEGATE): _STT_ENGINE,
+                        vol.Optional(CONF_STT_FALLBACK): _STT_ENGINE,
                     }
                 ),
                 user_input or {
