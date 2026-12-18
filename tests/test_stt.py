@@ -23,7 +23,7 @@ from homeassistant.components.stt import (  # noqa: E402
 )
 from homeassistant.util import dt as dt_util  # noqa: E402
 
-from custom_components.smart_listening import stt_proxy as slp  # noqa: E402
+from custom_components.smart_listening import stt as slp  # noqa: E402
 from custom_components.smart_listening.config_flow import _validate_stt  # noqa: E402
 from custom_components.smart_listening.const import (  # noqa: E402
     CONF_ADDRESS_THRESHOLD,
@@ -38,7 +38,7 @@ from custom_components.smart_listening.const import (  # noqa: E402
     DEFAULTS,
     DOMAIN,
 )
-from custom_components.smart_listening.stt_proxy import Gate, GateInputs  # noqa: E402
+from custom_components.smart_listening.stt import Gate, GateInputs  # noqa: E402
 
 SAT = "assist_satellite.kitchen"
 
@@ -414,3 +414,16 @@ def test_candidates_include_satellites_discovered_in_states(monkeypatch):
     proxy._run_started[living] = dt_util.utcnow()
     dev, sat = proxy._attribute()
     assert (dev, sat) == ("dev2", living)
+
+
+def test_every_platform_module_is_importable_under_its_own_name():
+    # Regression guard: HA forwards each PLATFORMS entry to
+    # custom_components.smart_listening.<platform name>. A module living under
+    # a different filename (the old stt_proxy.py) imports fine in unit tests
+    # but raises ModuleNotFoundError at entry setup in a real HA.
+    import importlib
+
+    from custom_components.smart_listening import PLATFORMS
+
+    for platform in PLATFORMS:
+        importlib.import_module(f"custom_components.smart_listening.{platform.value}")

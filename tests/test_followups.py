@@ -1,7 +1,7 @@
 """Forwarding and tracking (0.10.0): the conversation agent judges nothing.
 
 Everything it receives goes to the target agent verbatim -- rejecting is the STT
-gate's job (test_stt_proxy.py) -- and what it tracks while answering (last reply,
+gate's job (test_stt.py) -- and what it tracks while answering (last reply,
 open-microphone invitations, run starts) is what the gate peeks at through
 ``stt_context``. Ordinary requests write nothing to the decision log; only the
 late replies it is asked to speak are recorded.

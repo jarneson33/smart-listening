@@ -1,7 +1,7 @@
 """Agent tests (0.10.0): classifier wire formats, config flow, naming, forwarding health.
 
 The judging decisions themselves are tested where they happen now -- at the STT
-gate (test_stt_proxy.py). What is left here is everything around them: the
+gate (test_stt.py). What is left here is everything around them: the
 classifier clients' measured request shapes, the config flow's switching rules,
 the agent's naming, and what happens when the target agent is slow, broken or
 gone.

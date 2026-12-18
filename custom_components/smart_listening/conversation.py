@@ -3,7 +3,7 @@
 Every request that reaches this agent is handed to the target conversation agent
 (then the backup, then the "isn't available" reply). Whether the speech was
 addressed to the assistant is decided once, upstream, by the entry's STT gate
-(stt_proxy.py): speech the gate rejects never arrives here at all. An entry
+(stt.py): speech the gate rejects never arrives here at all. An entry
 without a gate forwards
 everything -- use Home Assistant's pipeline-level options (sentence triggers,
 "prefer handling commands locally") for anything that used to be handled here.
@@ -131,7 +131,7 @@ class SmartListeningAgent(conversation.ConversationEntity):
         agents = self.hass.data.setdefault(DOMAIN, {}).setdefault("agents", {})
         agents[self.entity_id] = self
         self.async_on_remove(lambda: agents.pop(self.entity_id, None))
-        # Also findable by config entry, so the entry's STT proxy (stt_proxy.py) can
+        # Also findable by config entry, so the entry's STT proxy (stt.py) can
         # peek at what this agent has been tracking for a device.
         by_entry = self.hass.data.setdefault(DOMAIN, {}).setdefault("agents_by_entry", {})
         by_entry[self._entry_id] = self
