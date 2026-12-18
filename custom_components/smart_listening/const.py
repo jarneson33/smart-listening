@@ -121,6 +121,9 @@ RUN_MAX_AGE = 30
 
 # Fuzzy match score that counts as the assistant's name being said.
 NAME_THRESHOLD = 0.75
+# An invited run answers a restated request only when it is at least this many words,
+# so one-word side talk ("Yeah.", "Both.") is still dropped like before.
+ASK_BACK_MIN_WORDS = 2
 # The classifier is only asked when the name score reaches this (or in the follow-up window).
 NAME_ASK_THRESHOLD = 0.5
 # Without a classifier (or when it fails), answer only when the name is in the first words.

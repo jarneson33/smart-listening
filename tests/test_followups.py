@@ -92,6 +92,46 @@ async def test_open_mic_side_talk_is_dropped(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_ask_back_is_answered_by_a_nameless_restated_request(monkeypatch):
+    # Live 2026-12-17 22:10: the agent asked "which Service?", the request came back
+    # without its name, and the follow-up vote split 0.55/0.45 while the address
+    # classifier was at 0.94. The restated request now answers the ask-back.
+    room = Room(monkeypatch, followup=0.05, address=0.95)
+    await room.say("Nova, what time is it?")
+    room.speech_run = False
+    room.agent._run_after_reply[SAT] = True
+    result, rec = await room.say("What is the weather going to be tomorrow?")
+    assert rec["kind"] == "open_mic" and rec["answer"] and rec["reason"] == "ask-back"
+    assert room.forwarded[-1] == "What is the weather going to be tomorrow?"
+
+
+@pytest.mark.asyncio
+async def test_ask_back_still_needs_a_confident_address(monkeypatch):
+    room = Room(monkeypatch, followup=0.05, address=0.95)
+    await room.say("Nova, what time is it?")
+    room.agent._classifier.p_address = 0.3           # not confident it is addressed
+    room.speech_run = False
+    room.agent._run_after_reply[SAT] = True
+    result, rec = await room.say("The weather tomorrow looks like rain over here.")
+    assert rec["kind"] == "open_mic" and not rec["answer"]
+    assert room.forwarded == ["what time is it?"]
+
+
+@pytest.mark.asyncio
+async def test_ask_back_needs_at_least_two_words(monkeypatch):
+    # One-word side talk ("Yeah.", "Both.") is dropped even with a confident address:
+    # the address classifier above returns 0.95 for everything, so only the word floor
+    # keeps this test honest.
+    room = Room(monkeypatch, followup=0.05, address=0.95)
+    await room.say("Nova, what time is it?")
+    room.speech_run = False
+    room.agent._run_after_reply[SAT] = True
+    result, rec = await room.say("Lights.")
+    assert rec["kind"] == "open_mic" and not rec["answer"]
+    assert room.forwarded == ["what time is it?"]
+
+
+@pytest.mark.asyncio
 async def test_button_press_after_a_question_is_passed_through(monkeypatch):
     room = Room(monkeypatch, followup=0.05)
     await room.say("Nova, what time is it?")
