@@ -25,7 +25,7 @@ SAT = "assist_satellite.kitchen"
 
 
 class Room:
-    def __init__(self, monkeypatch, followup=0.95, address=0.95, ask_back=True, hint="Nova"):
+    def __init__(self, monkeypatch, followup=0.95, address=0.95, ask_back=True):
         self.forwarded, self.logged = [], []
         entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={
             CONF_TARGET_AGENT: "conversation.main", CONF_NAMES: "Nova, Alexa", CONF_CLASSIFIER: CLASSIFIER_CLEF})
@@ -35,8 +35,7 @@ class Room:
         a._classifier_cleared = True
         a._log = self.logged.append
         a._show_thinking = lambda d: None
-        self.hint = hint  # the device's wake-word model heard the name on the addressing utterance (0.9.1 gate)
-        a._wake_hint = lambda d: self.hint
+        a._wake_hint = lambda d: None
         a._satellite = lambda d: SAT
         self.speech_run = True
         a._is_speech_run = lambda d: self.speech_run
@@ -75,7 +74,6 @@ async def test_open_mic_run_is_judged_and_answered(monkeypatch):
     await room.say("Nova, what time is it?")
     room.speech_run = False                      # HA's open-mic run, not a speech run
     room.agent._run_after_reply[SAT] = True      # started straight after the reply
-    room.hint = None                             # the follow-up utterance has no fresh wake word
     result, rec = await room.say("What time is sunrise tomorrow?")
     assert rec["kind"] == "open_mic" and rec["answer"] and rec["reason"] == "follow-up"
     assert room.forwarded[-1] == "What time is sunrise tomorrow?"
@@ -88,7 +86,6 @@ async def test_open_mic_side_talk_is_dropped(monkeypatch):
     await room.say("Nova, what time is it?")
     room.speech_run = False
     room.agent._run_after_reply[SAT] = True
-    room.hint = None
     result, rec = await room.say("Yeah.")
     assert rec["kind"] == "open_mic" and not rec["answer"]
     assert result.response.speech["plain"]["speech"] == "" and room.forwarded == ["what time is it?"]
@@ -189,8 +186,7 @@ def test_is_stop(text, stop):
 
 
 def _replied_room(monkeypatch, reply):
-    # Mid-conversation: the mic was already invited, so there is no fresh wake word.
-    room = Room(monkeypatch, followup=0.95, address=0.95, hint=None)
+    room = Room(monkeypatch, followup=0.95, address=0.95)
     room.agent._last_reply["dev"] = (slc.time.monotonic() - 20, reply)
     room.agent._invited["dev"] = (slc.time.monotonic(), "reply")
     room.speech_run = False

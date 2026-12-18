@@ -144,23 +144,17 @@ async def test_short_command_needs_no_classifier():
 
 @pytest.mark.asyncio
 async def test_classifier_failure_falls_back_to_name_position():
-    # 0.9.1: the wake-word hint opens the conversation even when the classifier errors.
-    assert (await decide(make_agent(FakeClassifier(error=True), hint="Alexa"), "Alexa, what time is it?"))["answer"]
-    r = await decide(make_agent(FakeClassifier(error=True), hint="Alexa"), "I was telling my sister that Alexa is useless")
+    assert (await decide(make_agent(FakeClassifier(error=True)), "Alexa, what time is it?"))["answer"]
+    r = await decide(make_agent(FakeClassifier(error=True)), "I was telling my sister that Alexa is useless")
     assert not r["answer"]
 
 
 @pytest.mark.asyncio
 async def test_name_only_mode():
-    agent = make_agent(None, kind=CLASSIFIER_NAME_ONLY, hint="Nova")
+    agent = make_agent(None, kind=CLASSIFIER_NAME_ONLY)
     assert (await decide(agent, "Nova, turn the lights off"))["answer"]
     assert not (await decide(agent, "the kids said Nova was wrong again"))["answer"]
-    # A name clipped from the transcript is repaired from the wake-word hint, which
-    # still counts as the name at the start of the request.
-    assert (await decide(agent, "Turn the lights off"))["answer"]
-    # Without a wake-word hint, nothing opens the conversation (0.9.1).
-    bare = make_agent(None, kind=CLASSIFIER_NAME_ONLY)
-    assert not (await decide(bare, "Turn the lights off"))["answer"]
+    assert not (await decide(agent, "Turn the lights off"))["answer"]
 
 
 class _Resp:
@@ -313,7 +307,7 @@ async def test_kind_question_is_asked_first():
             seen.append(list(questions))
             return await super().ask(state, {cl.ADDRESS: None})
 
-    await decide(make_agent(Recorder(address=0.9), hint="Nova"), "Nova, what time is it?")
+    await decide(make_agent(Recorder(address=0.9)), "Nova, what time is it?")
     assert seen[0] == [cl.KIND, cl.ADDRESS]
 
 
@@ -491,7 +485,7 @@ def _reply(text, error_code=None):
 class Harness:
     """A Smart Listening agent with fake agents, a fake issue registry and a captured log."""
 
-    def __init__(self, monkeypatch, agents, backup="conversation.backup", timeout=1.0, speech_run=False, hint=None):
+    def __init__(self, monkeypatch, agents, backup="conversation.backup", timeout=1.0, speech_run=False):
         self.agents = agents  # agent id -> callable(text) returning a result, raising, or "missing"
         self.calls: list[str] = []
         self.issues: dict[str, dict] = {}
@@ -514,7 +508,7 @@ class Harness:
         self.agent._log = self.logged.append
         self.agent._is_speech_run = lambda device_id: speech_run
         self.agent._show_thinking = lambda device_id: None
-        self.agent._wake_hint = lambda device_id: hint
+        self.agent._wake_hint = lambda device_id: None
         self.agent._satellite = lambda device_id: None  # no device registry here
 
         def get_agent(hass, agent_id):
@@ -641,7 +635,7 @@ async def test_issue_after_repeated_failures_and_cleared_on_recovery(monkeypatch
 
 @pytest.mark.asyncio
 async def test_accepted_speech_is_logged_when_the_agent_fails(monkeypatch):
-    h = Harness(monkeypatch, {"conversation.main": "missing", "conversation.backup": "missing"}, speech_run=True, hint="Nova")
+    h = Harness(monkeypatch, {"conversation.main": "missing", "conversation.backup": "missing"}, speech_run=True)
     result, rec = await h.ask("Nova, what time is it?")
     assert rec["kind"] == "speech" and rec["answer"] is True
     assert rec["agent_error"] == "not found" and rec["backup_error"] == "not found"
@@ -668,7 +662,7 @@ async def test_classifier_issue_after_three_errors_and_cleared(monkeypatch):
     issues = {}
     monkeypatch.setattr(slc.ir, "async_create_issue", lambda hass, domain, issue_id, **kw: issues.__setitem__(issue_id, kw))
     monkeypatch.setattr(slc.ir, "async_delete_issue", lambda hass, domain, issue_id: issues.pop(issue_id, None))
-    agent = make_agent(FakeClassifier(error=True), hint="Nova")
+    agent = make_agent(FakeClassifier(error=True))
     agent.hass = None
     for _ in range(2):
         r = await decide(agent, "Nova, what time is it?")
