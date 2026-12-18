@@ -45,6 +45,7 @@ from homeassistant.util import dt as dt_util
 from .classifier import make_classifier
 from .const import (
     AGENT_ISSUE_AFTER,
+    ASK_BACK_MIN_WORDS,
     CLASSIFIER_DISPLAY_NAMES,
     CLASSIFIER_ISSUE_AFTER,
     CONF_ADDRESS_THRESHOLD,
@@ -920,7 +921,7 @@ class SmartListeningAgent(conversation.ConversationEntity):
                 return {**rec, "answer": True, "reason": "name at start"}
             return {**rec, "answer": False}
 
-        if score >= NAME_ASK_THRESHOLD:
+        if invited or score >= NAME_ASK_THRESHOLD:
             rec["address"] = await self._classifier.address(text, self._assistant)
         if in_followup:
             rec["followup"] = await self._classifier.followup(prev[1], text, self._assistant)
@@ -937,6 +938,18 @@ class SmartListeningAgent(conversation.ConversationEntity):
             return {**rec, "answer": True, "reason": "wake word + classifier"}
         if fup >= self._followup_threshold:
             return {**rec, "answer": True, "reason": "follow-up"}
+        if (
+            invited
+            and len(text.split()) >= ASK_BACK_MIN_WORDS
+            and yes >= self._address_threshold
+        ):
+            # The agent asked to keep listening and the request came back restated but
+            # nameless ("Jarvis, Service, what is the weather…" → "I don't have a device
+            # named Service" → "What is the weather going to be tomorrow?"). Inside the
+            # window it opened, a confidently addressed request is the answer to the
+            # ask-back — live 2026-12-17 22:10, where the follow-up vote split 0.55/0.45
+            # and a 0.94 address score went unused because no name was repeated.
+            return {**rec, "answer": True, "reason": "ask-back"}
         return {**rec, "answer": False}
 
     # Decision log ---------------------------------------------------------------------
