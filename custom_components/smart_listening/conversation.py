@@ -915,13 +915,6 @@ class SmartListeningAgent(conversation.ConversationEntity):
         if named and rest.strip(" .,!?") in SHORT_COMMANDS:
             return {**rec, "answer": True, "reason": "short command"}
 
-        # Fork change: the device's wake-word model must have heard the name to open a
-        # conversation. Uninvoked speech outside any follow-up window never reaches the
-        # classifiers -- a TV saying something name-ish is rejected here, and logged
-        # like any other decision (reason "no wake word").
-        if hint is None and not in_followup and not invited:
-            return {**rec, "answer": False, "reason": "no wake word"}
-
         if self._classifier is None:
             if named and 0 <= pos < NAME_ONLY_POSITION:
                 return {**rec, "answer": True, "reason": "name at start"}
