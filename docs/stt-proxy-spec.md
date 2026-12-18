@@ -1,6 +1,6 @@
 # Smart Listening STT Proxy — Design Spec (spike)
 
-Status: largely realised. The STT gate shipped in 0.10.0; since 0.11.0 it is the only
+Status: largely realised. Shipped in 0.10.0, the STT gate is the only
 judge — the conversation agent keeps the plumbing (routing, health, reply service,
 late replies, the tracked context the gate peeks at) and forwards everything the gate
 accepts. The agent platform did not fully retire, and prefer-local moved to core's

@@ -1,4 +1,4 @@
-"""Agent tests (0.11.0): classifier wire formats, config flow, naming, forwarding health.
+"""Agent tests (0.10.0): classifier wire formats, config flow, naming, forwarding health.
 
 The judging decisions themselves are tested where they happen now -- at the STT
 gate (test_stt_proxy.py). What is left here is everything around them: the
