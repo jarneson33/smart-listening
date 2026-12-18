@@ -135,6 +135,10 @@
     "classifier_unavailable": {
       "title": "{assistant}: the Smart Listening classifier isn't answering",
       "description": "The classifier that decides which speech is meant for {assistant} has failed several times in a row.\n\nUntil it answers, speech is answered only when the assistant's name is among its first few words, and follow-ups without the name are not answered.\n\nCheck that the classifier server is running and reachable. This message goes away by itself the next time the classifier answers."
+    },
+    "stt_gate_setup_failed": {
+      "title": "{assistant}: the STT gate could not start",
+      "description": "Smart Listening has a transcription engine selected, but creating the gate in front of the pipeline failed: {error}\n\nVoice requests keep working ungated until this is fixed. The Home Assistant log carries the full traceback."
     }
   },
   "services": {

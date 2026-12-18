@@ -385,11 +385,24 @@ def test_fallback_must_be_a_different_engine():
 
 
 @pytest.mark.asyncio
-async def test_setup_skips_unless_the_entry_asks_for_a_gate():
+async def test_setup_skips_unless_the_entry_asks_for_a_gate(monkeypatch):
     added = []
 
     def collect(ents):  # HA's async_add_entities callback is sync
         added.extend(ents)
+
+    # The success path now clears any stale gate-setup issue; a real HA always has
+    # an issue registry, so record the cleanup instead of needing one behind the fake.
+    deleted = []
+    monkeypatch.setattr(
+        slp,
+        "ir",
+        SimpleNamespace(
+            IssueSeverity=SimpleNamespace(WARNING="warning"),
+            async_create_issue=lambda *a, **k: None,
+            async_delete_issue=lambda hass, domain, iid: deleted.append(iid),
+        ),
+    )
 
     entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={})
     await slp.async_setup_entry(None, entry, collect)
@@ -398,6 +411,7 @@ async def test_setup_skips_unless_the_entry_asks_for_a_gate():
     entry.options = {CONF_STT_DELEGATE: "stt.whisper"}
     await slp.async_setup_entry(None, entry, collect)
     assert len(added) == 1 and added[0]._delegate_id == "stt.whisper"
+    assert deleted == ["gate_setup_failed_e1"]  # success clears a stale setup issue
 
     entry.options = {}
     await slp.async_setup_entry(None, entry, collect)
@@ -427,3 +441,73 @@ def test_every_platform_module_is_importable_under_its_own_name():
 
     for platform in PLATFORMS:
         importlib.import_module(f"custom_components.smart_listening.{platform.value}")
+
+
+@pytest.mark.asyncio
+async def test_setup_entry_skips_quietly_without_an_engine():
+    # No delegate chosen: zero entities, no issue -- but now a log line explains it.
+    entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={})
+    collected: list = []
+    await slp.async_setup_entry(SimpleNamespace(), entry, lambda ents: collected.extend(ents))
+    assert collected == []
+
+
+@pytest.mark.asyncio
+async def test_setup_entry_survives_a_broken_gate_and_raises_an_issue(monkeypatch):
+    # Stored options that break construction (here: a threshold that is not a
+    # number) used to propagate out of platform setup. Now the entry survives,
+    # the gate is skipped, and the failure surfaces as a repair issue.
+    entry = SimpleNamespace(
+        entry_id="e1",
+        title="Nova",
+        data={},
+        options={CONF_STT_DELEGATE: "stt.whisper", CONF_ADDRESS_THRESHOLD: "not-a-number"},
+    )
+    issues: list = []
+    monkeypatch.setattr(
+        slp,
+        "ir",
+        SimpleNamespace(
+            IssueSeverity=SimpleNamespace(WARNING="warning"),
+            async_create_issue=lambda hass, domain, iid, **kw: issues.append((iid, kw)),
+            async_delete_issue=lambda hass, domain, iid: None,
+        ),
+    )
+    collected: list = []
+    await slp.async_setup_entry(SimpleNamespace(), entry, lambda ents: collected.extend(ents))
+    assert collected == []
+    assert len(issues) == 1
+    iid, kw = issues[0]
+    assert iid == "gate_setup_failed_e1"
+    assert kw["translation_key"] == "stt_ga...iled"
+    assert "not-a-number" in kw["translation_placeholders"]["error"]
+
+
+@pytest.mark.asyncio
+async def test_setup_entry_clears_a_stale_setup_issue_on_success(monkeypatch):
+    entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={CONF_STT_DELEGATE: "stt.whisper"})
+    deleted: list = []
+    monkeypatch.setattr(
+        slp,
+        "ir",
+        SimpleNamespace(
+            IssueSeverity=SimpleNamespace(WARNING="warning"),
+            async_create_issue=lambda *a, **k: None,
+            async_delete_issue=lambda hass, domain, iid: deleted.append(iid),
+        ),
+    )
+    collected: list = []
+    await slp.async_setup_entry(SimpleNamespace(), entry, lambda ents: collected.extend(ents))
+    assert len(collected) == 1
+    assert deleted == ["gate_setup_failed_e1"]
+
+
+def test_a_classifier_that_cannot_start_degrades_to_the_text_rules(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine()})
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("no such backend")
+
+    monkeypatch.setattr(slp, "make_classifier", boom)
+    proxy._setup_classifier()
+    assert proxy._classifier is None

@@ -453,9 +453,27 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
 
     # Lifecycle ---------------------------------------------------------------------
 
+    def _setup_classifier(self) -> None:
+        """Build the configured classifier, degrading to the text rules if it cannot.
+
+        A classifier that fails to construct must not take the whole entity down
+        with it: an entity that never finishes loading is invisible in every
+        picker, while a degraded one still gates speech -- the same fail-open
+        rule the transcript path follows."""
+        try:
+            self._classifier = make_classifier(self.hass, self._classifier_kind, *self._classifier_opts)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "Smart Listening STT gate: the %s classifier could not start (%r); "
+                "decisions fall back to the text rules",
+                self._classifier_kind,
+                err,
+            )
+            self._classifier = None
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self._classifier = make_classifier(self.hass, self._classifier_kind, *self._classifier_opts)
+        self._setup_classifier()
         # The gate watches every assist satellite, not a configured list: whatever uses
         # this pipeline is gated by definition, so attribution simply picks whichever
         # satellite was heard from most recently.
@@ -822,5 +840,31 @@ async def async_setup_entry(
     """Set up the STT gate for this entry, when it chose a transcription engine."""
     opts = {**DEFAULTS, **entry.data, **entry.options}
     if not opts[CONF_STT_DELEGATE]:
-        return  # no engine chosen: no gate; pipelines transcribe directly
-    async_add_entities([SmartListeningSTTProxy(entry, opts)])
+        # No engine chosen: no gate; pipelines transcribe directly. Logged because
+        # an entry that looks configured but never grows a gate is otherwise
+        # invisible -- the only trace was an orphan "unavailable" entity.
+        _LOGGER.info(
+            "Smart Listening %s: no transcription engine selected - the STT gate stays disabled",
+            entry.title,
+        )
+        return
+    issue = f"gate_setup_failed_{entry.entry_id}"
+    try:
+        proxy = SmartListeningSTTProxy(entry, opts)
+    except Exception as err:  # noqa: BLE001
+        # Bad stored options used to propagate out of platform setup and leave the
+        # entry half-built. Now: log the traceback, raise a visible repair issue,
+        # skip the gate -- the conversation agent keeps working ungated.
+        _LOGGER.exception("Smart Listening %s: could not create the STT gate (%r)", entry.title, err)
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="stt_ga...iled",
+            translation_placeholders={"assistant": entry.title, "error": repr(err)[:200]},
+        )
+        return
+    ir.async_delete_issue(hass, DOMAIN, issue)  # clear one left by an earlier failed load
+    async_add_entities([proxy])
