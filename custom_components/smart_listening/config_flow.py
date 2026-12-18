@@ -50,7 +50,6 @@ from .const import (
     CONF_NAMES,
     CONF_STT_DELEGATE,
     CONF_STT_FALLBACK,
-    CONF_STT_GATE,
     CONF_STT_MODE,
     CONF_TARGET_AGENT,
     CONF_WAKE_WORD_THRESHOLD,
@@ -117,11 +116,7 @@ def _validate_basics(data: dict[str, Any], errors: dict[str, str]) -> None:
 
 
 def _validate_stt(data: dict[str, Any], errors: dict[str, str]) -> None:
-    """The gate needs an engine to transcribe with."""
-    if not data.get(CONF_STT_GATE):
-        return
-    if not data.get(CONF_STT_DELEGATE):
-        errors[CONF_STT_DELEGATE] = "no_engine"
+    """The gate exists when an engine is chosen; it just needs a sensible fallback."""
     if data.get(CONF_STT_FALLBACK) and data.get(CONF_STT_FALLBACK) == data.get(CONF_STT_DELEGATE):
         errors[CONF_STT_FALLBACK] = "fallback_is_delegate"
 
@@ -401,7 +396,6 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Required(CONF_FOLLOWUP_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_FOLLOWUP_SECONDS): _SECONDS,
                         vol.Required(CONF_DECISION_LOG): _BOOL,
-                        vol.Optional(CONF_STT_GATE): _BOOL,
                         vol.Optional(CONF_STT_MODE): _STT_MODE,
                         vol.Optional(CONF_STT_DELEGATE): _STT_ENGINE,
                         vol.Optional(CONF_STT_FALLBACK): _STT_ENGINE,

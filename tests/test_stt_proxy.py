@@ -34,7 +34,6 @@ from custom_components.smart_listening.const import (  # noqa: E402
     CONF_NAMES,
     CONF_STT_DELEGATE,
     CONF_STT_FALLBACK,
-    CONF_STT_GATE,
     CONF_STT_MODE,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
@@ -220,7 +219,6 @@ def make_proxy(monkeypatch, engines, mode=STT_MODE_ENFORCE, fallback="", classif
     opts = {
         **DEFAULTS,
         CONF_NAMES: "Nova, Alexa",
-        CONF_STT_GATE: True,
         CONF_STT_DELEGATE: "stt.whisper",
         CONF_STT_FALLBACK: fallback,
         CONF_STT_MODE: mode,
@@ -391,15 +389,15 @@ async def test_classifier_failures_raise_one_repair_issue_then_clear(monkeypatch
 # Setup and options validation -----------------------------------------------------------
 
 
-def test_options_need_an_engine():
+def test_fallback_must_be_a_different_engine():
     errors: dict = {}
-    _validate_stt({CONF_STT_GATE: True}, errors)
-    assert list(errors) == [CONF_STT_DELEGATE]
+    _validate_stt({}, errors)
+    assert errors == {}  # no engine chosen: simply no gate, nothing to complain about
     errors = {}
-    _validate_stt({CONF_STT_GATE: True, CONF_STT_DELEGATE: "stt.a", CONF_STT_FALLBACK: "stt.a"}, errors)
+    _validate_stt({CONF_STT_DELEGATE: "stt.a", CONF_STT_FALLBACK: "stt.a"}, errors)
     assert list(errors) == [CONF_STT_FALLBACK]
     errors = {}
-    _validate_stt({CONF_STT_GATE: False}, errors)
+    _validate_stt({CONF_STT_DELEGATE: "stt.a", CONF_STT_FALLBACK: "stt.b"}, errors)
     assert errors == {}
 
 
@@ -412,13 +410,13 @@ async def test_setup_skips_unless_the_entry_asks_for_a_gate():
 
     entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={})
     await slp.async_setup_entry(None, entry, collect)
-    assert added == []  # gate off: nothing added
+    assert added == []  # no engine chosen: no gate, nothing added
 
-    entry.options = {CONF_STT_GATE: True, CONF_STT_DELEGATE: "stt.whisper"}
+    entry.options = {CONF_STT_DELEGATE: "stt.whisper"}
     await slp.async_setup_entry(None, entry, collect)
     assert len(added) == 1 and added[0]._delegate_id == "stt.whisper"
 
-    entry.options = {CONF_STT_GATE: True, CONF_STT_DELEGATE: ""}
+    entry.options = {}
     await slp.async_setup_entry(None, entry, collect)
     assert len(added) == 1  # no engine: refused, nothing added
 

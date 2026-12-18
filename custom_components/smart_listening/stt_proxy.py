@@ -86,7 +86,6 @@ from .const import (
     CONF_NAMES,
     CONF_STT_DELEGATE,
     CONF_STT_FALLBACK,
-    CONF_STT_GATE,
     CONF_STT_MODE,
     CONF_WAKE_WORD_THRESHOLD,
     DEFAULTS,
@@ -831,17 +830,10 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities
 ) -> None:
-    """Set up the STT gate for this entry, when the entry asks for one."""
+    """Set up the STT gate for this entry, when it chose a transcription engine."""
     opts = {**DEFAULTS, **entry.data, **entry.options}
-    if not opts[CONF_STT_GATE]:
-        return
     if not opts[CONF_STT_DELEGATE]:
-        _LOGGER.error(
-            "Smart Listening STT gate: no transcription engine configured for %s -- "
-            "the gate is not set up",
-            entry.title,
-        )
-        return
+        return  # no engine chosen: no gate; pipelines transcribe directly
     if opts[CONF_STT_MODE] not in (STT_MODE_SHADOW, STT_MODE_ENFORCE):
         _LOGGER.error("Smart Listening STT gate: unknown mode %r -- using shadow", opts[CONF_STT_MODE])
     async_add_entities([SmartListeningSTTProxy(entry, opts)])
