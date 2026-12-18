@@ -6,9 +6,8 @@ Open **Smart Listening → Configure** on the agent to change any setting. Chang
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| Conversation agent | | The agent that answers accepted requests |
+| Conversation agent | | The agent every forwarded request is answered by; deciding what counts as a request happens at the STT gate |
 | Backup conversation agent | None | Answers when the main agent is missing, fails, times out or reports a server error |
-| Prefer handling commands locally | Off | Accepted requests are tried with Home Assistant's built-in intents first; requests the built-in intents cannot handle go to the conversation agent |
 | Agent timeout | 60 s | How long an agent may take to answer before it counts as failed |
 | Assistant names | | Names the assistant answers to, comma separated |
 | Classifier | Clef | How speech containing the name is judged. See [Classifiers](classifiers.md) |

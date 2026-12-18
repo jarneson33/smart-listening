@@ -23,9 +23,9 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
 - ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
-- ✅ **Prefer Local Commands (this fork's change)**: Optional — accepted requests are tried with Home Assistant's built-in intents first, so device commands execute instantly without the LLM; only unmatched requests fall through to the conversation agent
+- ✅ **Built-in Intents via Core**: Requests go to your conversation agent untouched; to answer device commands without the LLM, use Home Assistant's own "Prefer handling commands locally" pipeline option (this fork bundled its own version until 0.11.0, now removed)
 - ✅ **Visible Failures**: An agent or classifier that stops answering shows under Settings → Repairs until it recovers
-- ✅ **Decision Log**: Optional log of every decision, with scores, for tuning
+- ✅ **Decision Log**: Optional log of every gate decision and late reply, with scores, for tuning
 
 ## The Problem Smart Listening Solves
 
@@ -196,14 +196,14 @@ Keep announcements (Smart Announcements, doorbells, automations) for anything th
 
 ## STT gate (decide before transcribing)
 
-The agent judges a transcript *after* your speech-to-text engine has already run — on a local engine that means the device transcribes everything it hears, and the classifier is asked about side talk too. The STT gate moves that decision to the front: a separate `stt` entity, configured on the agent (**Configure → STT gate**), transcribes each request and decides from the transcript alone — same rules, same classifier, same thresholds as the agent's gate — whether the speech was addressed to this assistant.
+The agent judges a transcript *after* your speech-to-text engine has already run — on a local engine that means the device transcribes everything it hears, and the classifier is asked about side talk too. The STT gate moves that decision to the front: a separate `stt` entity, configured on the agent (**Configure → STT gate**), transcribes each request and decides from the transcript alone — name position, classifier, echo of the last reply — whether the speech was addressed to this assistant.
 
 - **Satellites to gate**: which satellites' audio passes through the gate.
 - **Transcription engine**: the `stt` entity that does the actual transcription. The gate mirrors its capabilities, so you point your pipelines at the gate (`stt.smart_listening_gate_…`) instead of the engine, exactly as with any other STT entity.
 - **Fallback engine** (optional): tried when the first fails on a request; the audio is replayed to it.
-- **Gate mode**: **Shadow** runs the decision, logs it, and passes every transcript on — the safe way to see what enforce would do. **Enforce** makes the verdict final: rejected speech gets an empty transcript, so no reply, no TTS, nothing saved to the chat history, and the agent's own gate is skipped (it would only re-litigate the same words).
+- **Gate mode**: **Shadow** runs the decision, logs it, and passes every transcript on — the safe way to see what enforce would do. **Enforce** makes the verdict final: rejected speech gets an empty transcript, so no reply, no TTS, nothing saved to the chat history. Since 0.11.0 the conversation agent judges nothing at all: whatever the gate lets through is forwarded, with the repeated address removed ("hey jarvis, play X" → "play X").
 
-The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are handled the same way as with the agent gate, without a second classifier call. Button-pressed requests always pass through. The decision log (`layer: "stt"`) records what the gate would have decided, making shadow runs directly comparable. Full design and trade-offs: [docs/stt-proxy-spec.md](docs/stt-proxy-spec.md).
+The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are judged with the agent's own reply text instead of a second classifier call. Button-pressed requests always pass through. The decision log (`layer: "stt"`) records what the gate would have decided, making shadow runs directly comparable. Full design and trade-offs: [docs/stt-proxy-spec.md](docs/stt-proxy-spec.md).
 
 ## Privacy
 

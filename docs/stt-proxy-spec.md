@@ -1,6 +1,10 @@
 # Smart Listening STT Proxy — Design Spec (spike)
 
-Status: draft for review — not implemented.
+Status: largely realised. The STT gate shipped in 0.10.0; since 0.11.0 it is the only
+judge — the conversation agent keeps the plumbing (routing, health, reply service,
+late replies, the tracked context the gate peeks at) and forwards everything the gate
+accepts. The agent platform did not fully retire, and prefer-local moved to core's
+pipeline option.
 Target: `smart_listening` becomes an **STT-proxy integration** (full replacement, not additive).
 The conversation-agent platform retires; the gate moves to the STT layer, where it is
 authoritative instead of advisory.

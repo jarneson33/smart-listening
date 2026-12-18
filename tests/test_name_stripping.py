@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from custom_components.smart_listening.conversation import strip_addressed_name  # noqa: E402
+from custom_components.smart_listening.gates import strip_addressed_name  # noqa: E402
 
 NAMES = ("Jarvis",)
 

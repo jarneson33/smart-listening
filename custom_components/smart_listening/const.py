@@ -8,7 +8,7 @@ DOMAIN = "smart_listening"
 CONF_TARGET_AGENT = "target_agent"
 # Tried when the target agent is missing, raises, times out or reports a server failure.
 CONF_BACKUP_AGENT = "backup_agent"
-CONF_PREFER_LOCAL = "prefer_local"
+
 # Seconds an agent may take before it counts as failed.
 CONF_AGENT_TIMEOUT = "agent_timeout"
 CONF_NAMES = "assistant_names"
@@ -95,7 +95,6 @@ CLASSIFIER_DEFAULTS = {
 
 DEFAULTS = {
     CONF_BACKUP_AGENT: "",
-    CONF_PREFER_LOCAL: False,
     CONF_AGENT_TIMEOUT: 60,
     CONF_CLASSIFIER: CLASSIFIER_NAME_ONLY,
     CONF_CLASSIFIER_URL: "",
@@ -112,7 +111,8 @@ DEFAULTS = {
     # Speech this soon after a reply is checked as a possible follow-up (0 turns it off).
     CONF_FOLLOWUP_SECONDS: 20,
     # Write every decision, with its transcript, to LOG_FILE. Off by default: it records
-    # what people in the house say.
+    # what people in the house say. The STT gate writes the judging decisions; the agent
+    # records only the late replies it was asked to speak.
     CONF_DECISION_LOG: False,
     # The STT proxy stays off; an entry that turns it on picks its satellites, the
     # transcription engine and the mode there.

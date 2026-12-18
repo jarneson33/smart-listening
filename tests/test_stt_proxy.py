@@ -244,6 +244,19 @@ def make_proxy(monkeypatch, engines, mode=STT_MODE_ENFORCE, fallback="", classif
     records: list = []
     proxy._record = lambda *a, **k: records.append((a, k))
     monkeypatch.setattr(slp, "async_get_speech_to_text_engine", lambda hass, eid: engines.get(eid))
+    # No real issue registry behind the fake hass: record create/delete calls instead.
+    monkeypatch.setattr(
+        slp, "ir",
+        SimpleNamespace(
+            IssueSeverity=SimpleNamespace(WARNING="warning"),
+            async_create_issue=lambda hass, domain, iid, **kw: created.append(iid),
+            async_delete_issue=lambda hass, domain, iid: deleted.append(iid),
+        ),
+    )
+    created: list = []
+    deleted: list = []
+    proxy._issues_created = created
+    proxy._issues_deleted = deleted
     return proxy, records
 
 
@@ -256,10 +269,10 @@ async def test_enforce_withholds_rejected_speech(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_enforce_passes_accepted_speech_through(monkeypatch):
+async def test_enforce_forwards_the_command_not_the_address(monkeypatch):
     proxy, records = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("Nova what time is it")})
     result = await proxy.async_process_audio_stream(None, audio(b"abc"))
-    assert result.text == "Nova what time is it"
+    assert result.text == "what time is it"  # the repeated address is removed on the way out
     assert records[0][0][0].answer is True
 
 
@@ -287,7 +300,7 @@ async def test_fallback_replays_the_buffered_audio(monkeypatch):
     )
     result = await proxy.async_process_audio_stream(None, audio(b"a" * 100, b"b" * 100))
     assert fallback.seen == [b"a" * 100, b"b" * 100]
-    assert result.text == "Nova recovered transcript"
+    assert result.text == "recovered transcript"  # accepted, minus the leading address
 
 
 @pytest.mark.asyncio
@@ -353,23 +366,28 @@ async def test_the_agent_bridge_supplies_reply_text(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_enforce_mode_registers_the_entry(monkeypatch):
-    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine()}, mode=STT_MODE_ENFORCE)
-    # No real entity registry behind the fake hass: every satellite simply has no device.
-    monkeypatch.setattr(slp, "er", SimpleNamespace(async_get=lambda hass: SimpleNamespace(async_get=lambda e: None)))
-    proxy.hass.bus = SimpleNamespace(async_listen=lambda *a, **k: unsubscribed.append(1) or (lambda: None))
-    unsubscribed = []
-    await proxy.async_added_to_hass()
-    assert "e1" in proxy.hass.data[DOMAIN]["stt_enforcing"]
+async def test_classifier_failures_raise_one_repair_issue_then_clear(monkeypatch):
+    from custom_components.smart_listening.const import CLASSIFIER_ISSUE_AFTER
 
+    # No name to lean on and a classifier that always fails: every request is judged
+    # on the text rules alone, with the errors counted.
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine("Nova what time is it")},
+        classifier=StubClassifier(error=True),
+    )
+    for _ in range(CLASSIFIER_ISSUE_AFTER - 1):
+        await proxy.async_process_audio_stream(None, audio(b"abc"))
+        assert proxy._issues_created == []
+    await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert proxy._issues_created == ["classifier_unavailable_e1"]
+    assert proxy._issues_deleted == []
 
-@pytest.mark.asyncio
-async def test_shadow_mode_does_not_register(monkeypatch):
-    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine()}, mode=STT_MODE_SHADOW)
-    monkeypatch.setattr(slp, "er", SimpleNamespace(async_get=lambda hass: SimpleNamespace(async_get=lambda e: None)))
-    proxy.hass.bus = SimpleNamespace(async_listen=lambda *a, **k: lambda: None)
-    await proxy.async_added_to_hass()
-    assert "stt_enforcing" not in proxy.hass.data.get(DOMAIN, {})
+    # A clean verdict clears it, and leaves it cleared after that.
+    proxy._gate._classifier = None
+    proxy._gate._names = ("Nova",)
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.text == "what time is it" and proxy._issues_deleted == ["classifier_unavailable_e1"]
 
 
 # Setup and options validation -----------------------------------------------------------

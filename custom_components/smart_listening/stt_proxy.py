@@ -1,34 +1,36 @@
-"""STT proxy platform: a transcript gate in front of the Assist pipeline.
+"""STT proxy platform: the transcript gate in front of the Assist pipeline.
 
-The conversation agent (conversation.py) judges speech *after* the pipeline has
-transcribed it. This platform puts the same judgement *before*: an STT entity the
-pipeline transcribes with first, and the gate decides whether the transcript was
-addressed to the assistant at all. Rejected speech in enforce mode is withheld --
-an empty transcript makes the pipeline raise ``stt-no-text-recognized``, so nothing
-is answered, spoken or saved to the chat history.
+This is where Smart Listening decides. An STT entity the pipeline transcribes
+with first; the gate decides whether the transcript was addressed to the
+assistant at all. Rejected speech in enforce mode is withheld -- an empty
+transcript makes the pipeline raise ``stt-no-text-recognized``, so nothing is
+answered, spoken or saved to the chat history. The conversation agent
+(conversation.py) judges nothing: whatever reaches it is forwarded.
 
 Two modes, per config entry:
 
 * **shadow** -- the proxy transcribes, judges and logs what it *would* have
-  decided, then passes everything on untouched. The conversation agent stays fully
-  in charge. This is how a gate is tuned against real household speech before it
-  is allowed to withhold anything.
-* **enforce** -- the proxy's verdict is final, and the conversation agent of the
-  same entry trusts it: it skips its own gate instead of judging the same words
-  twice (see ``_stt_enforcing`` in conversation.py).
+  decided, then passes everything on. This is how a gate is tuned against real
+  household speech before it is allowed to withhold anything.
+* **enforce** -- the verdict is final: rejected speech never reaches the
+  conversation agent.
 
-The gate runs the *same* rules as the agent (gates.py), with three deliberate
-differences, all in favour of letting speech through:
+Accepted speech is forwarded as the command it contains: a repeated address is
+removed ("hey jarvis, play X" -> "play X") and, when part of the assistant's
+own reply was heard over, only what the person said over it is passed on.
 
-1. A stop phrase ("stop", "shut up") is always accepted -- the agent's own
-   open-microphone stop rejection cannot apply here, because at this layer the
-   microphone is not ours to close.
-2. With no agent to peek at (after cutover, when the pipeline talks to another
-   assistant), echo rules fall back to the proxy's own satellite listeners: they
-   know when a reply ended but not what it said, so whole-echo detection degrades
-   to timing and partial-echo stripping is skipped.
-3. Classifier failures are logged and counted, but repair issues stay the
-   agent's; the proxy never nags about them twice.
+The rules live in gates.py. Three deliberate choices, all in favour of letting
+speech through:
+
+1. A stop phrase ("stop", "shut up") is always accepted -- at this layer the
+   microphone is not ours to close; rejecting it would silence the reply, and
+   forwarding it ends the conversation just the same.
+2. With no conversation agent to peek at (a pipeline talking to another
+   assistant), echo rules fall back to the proxy's own satellite listeners:
+   they know when a reply ended but not what it said, so whole-echo detection
+   degrades to timing and partial-echo stripping is skipped.
+3. Classifier failures are logged, counted, and nagged about once under
+   Settings > Repairs; speech keeps flowing on the text rules meanwhile.
 
 Transcription failures fall back to a second engine when one is configured (the
 audio is buffered per request for replay, up to STT_BUFFER_MAX_BYTES); when both
@@ -63,12 +65,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .classifier import make_classifier
 from .const import (
     ASK_BACK_MIN_WORDS,
     CLASSIFIER_DISPLAY_NAMES,
+    CLASSIFIER_ISSUE_AFTER,
     CONF_ADDRESS_THRESHOLD,
     CONF_CLEF_FIELD,
     CONF_CLASSIFIER,
@@ -116,7 +120,9 @@ from .gates import (
     _remove_echo,
     _strip_name,
     append_line,
+    issue_id,
     parse_names,
+    strip_addressed_name,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -389,6 +395,12 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             opts.get(CONF_CLASSIFIER_ENTITY, ""),
         )
         self._classifier = None
+        # Consecutive classifier failures, and whether a repair issue is raised. An issue
+        # can also be left from before a reload or restart, so the first clean verdict
+        # clears it (the same pattern the agent's target-agent health uses).
+        self._classifier_error_streak = 0
+        self._classifier_issue = False
+        self._classifier_cleared = False
         # assist_satellite entity_id -> when it last started listening (start of a run),
         # and when it last stopped "responding" (a reply ended). The agent tracks the
         # same things while it answers; these are the fallback for when it does not.
@@ -466,12 +478,6 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                 "without reply context",
                 ", ".join(missing),
             )
-        if self._mode == STT_MODE_ENFORCE:
-            # The agent of this entry trusts the gate and skips its own.
-            enforcing = self.hass.data.setdefault(DOMAIN, {}).setdefault("stt_enforcing", set())
-            enforcing.add(self._entry_id)
-            self.async_on_remove(lambda: enforcing.discard(self._entry_id))
-
         bound = set(self._satellites)
 
         @callback
@@ -607,7 +613,12 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             # stt-no-text-recognized, so the speech is never answered, spoken or
             # saved to the chat history.
             return SpeechResult(text="", result=SpeechResultState.SUCCESS)
-        return SpeechResult(text=text, result=SpeechResultState.SUCCESS)
+        # Forward the command, not the address: a repeated name is removed ("hey
+        # jarvis, play X" -> "play X") and, when part of the assistant's own reply
+        # was heard over, verdict.request already holds just what the person said.
+        forwarded = (verdict.request or text).strip()
+        stripped = strip_addressed_name(forwarded, self._names)
+        return SpeechResult(text=stripped or forwarded, result=SpeechResultState.SUCCESS)
 
     # Gathering the gate's inputs ----------------------------------------------------
 
@@ -714,7 +725,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
     # Logging --------------------------------------------------------------------------
 
     def _classifier_streak(self, verdict: Verdict) -> None:
-        """Count consecutive classifier failures; the repair issue stays the agent's."""
+        """Count consecutive classifier failures; nag once, then leave speech flowing."""
         had_error = verdict.classifier_errors > 0
         if had_error:
             self._classifier_error_streak += 1
@@ -725,8 +736,25 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                     self._classifier_kind,
                     self._classifier_error_streak,
                 )
+            if not self._classifier_issue and self._classifier_error_streak >= CLASSIFIER_ISSUE_AFTER:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    issue_id("classifier", self._entry_id),
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="classifier_unavailable",
+                    translation_placeholders={"assistant": self._entry.title},
+                )
+                self._classifier_issue = True
         else:
+            if self._classifier_error_streak:
+                _LOGGER.info("Smart Listening STT gate: the classifier is answering again")
             self._classifier_error_streak = 0
+            if self._classifier_issue or not self._classifier_cleared:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id("classifier", self._entry_id))
+                self._classifier_issue = False
+                self._classifier_cleared = True
 
     def _record(
         self,
