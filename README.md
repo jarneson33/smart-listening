@@ -202,7 +202,7 @@ The agent judges a transcript *after* your speech-to-text engine has already run
 - **Fallback engine** (optional): tried when the first fails on a request; the audio is replayed to it.
 - **Enforced verdicts**: rejected speech gets an empty transcript — no reply, no TTS, nothing saved to the chat history. There is no dry-run mode: a gate that forwards rejections while logging them lets TV ghost wakes reach the agent with real side effects, so tuning happens through the decision log. The conversation agent judges nothing at all: whatever the gate lets through is forwarded, with the repeated address removed ("hey jarvis, play X" → "play X").
 
-The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are judged with the agent's own reply text instead of a second classifier call. Button-pressed requests always pass through. The decision log (`layer: "stt"`) records every verdict with scores and reasons. Full design and trade-offs: [docs/stt-proxy-spec.md](docs/stt-proxy-spec.md).
+The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are judged with the agent's own reply text instead of a second classifier call. Button-pressed requests always pass through. The decision log (`layer: "stt"`) records every verdict with scores and reasons.
 
 ## Privacy
 
