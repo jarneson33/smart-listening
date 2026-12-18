@@ -22,7 +22,7 @@ from .const import DOMAIN, SERVICE_REPLY
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-PLATFORMS = [Platform.CONVERSATION]
+PLATFORMS = [Platform.CONVERSATION, Platform.STT]
 
 REPLY_SCHEMA = vol.Schema(
     {

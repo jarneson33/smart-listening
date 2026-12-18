@@ -194,6 +194,17 @@ data:
 
 Keep announcements (Smart Announcements, doorbells, automations) for anything that isn't a reply to someone who just spoke.
 
+## STT gate (decide before transcribing)
+
+The agent judges a transcript *after* your speech-to-text engine has already run — on a local engine that means the device transcribes everything it hears, and the classifier is asked about side talk too. The STT gate moves that decision to the front: a separate `stt` entity, configured on the agent (**Configure → STT gate**), transcribes each request and decides from the transcript alone — same rules, same classifier, same thresholds as the agent's gate — whether the speech was addressed to this assistant.
+
+- **Satellites to gate**: which satellites' audio passes through the gate.
+- **Transcription engine**: the `stt` entity that does the actual transcription. The gate mirrors its capabilities, so you point your pipelines at the gate (`stt.smart_listening_gate_…`) instead of the engine, exactly as with any other STT entity.
+- **Fallback engine** (optional): tried when the first fails on a request; the audio is replayed to it.
+- **Gate mode**: **Shadow** runs the decision, logs it, and passes every transcript on — the safe way to see what enforce would do. **Enforce** makes the verdict final: rejected speech gets an empty transcript, so no reply, no TTS, nothing saved to the chat history, and the agent's own gate is skipped (it would only re-litigate the same words).
+
+The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are handled the same way as with the agent gate, without a second classifier call. Button-pressed requests always pass through. The decision log (`layer: "stt"`) records what the gate would have decided, making shadow runs directly comparable. Full design and trade-offs: [docs/stt-proxy-spec.md](docs/stt-proxy-spec.md).
+
 ## Privacy
 
 Smart Listening changes what your devices send off the device:

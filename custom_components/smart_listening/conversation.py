@@ -16,6 +16,11 @@ If the target agent is missing, raises, times out or reports a server failure, t
 request goes to the backup agent; if that fails too, the assistant says it isn't
 available. Failures are written to the decision log, logged once in Home Assistant's
 log, and shown under Settings > Repairs until the agent answers again.
+
+The optional STT proxy (stt_proxy.py) is a second gate in front of the pipeline, for
+the entries that ask for it. In *shadow* mode it only logs what it would have decided
+and this agent stays fully in charge; in *enforce* mode the proxy decides first and
+this agent trusts that verdict instead of judging the same words twice.
 """
 
 from __future__ import annotations
@@ -25,8 +30,6 @@ import copy
 import difflib
 import json
 import logging
-import os
-import re
 import time
 from typing import Any, Literal
 
@@ -73,60 +76,49 @@ from .const import (
     ECHO_SIMILARITY,
     HINT_BEFORE_RUN,
     NAME_START_WINDOW,
-    ECHO_FILLERS,
     ECHO_ADDRESSED_WORDS,
-    ECHO_MIN_WORDS,
     ECHO_WINDOW,
     OPEN_MIC_GAP,
     OPEN_MIC_WINDOW,
     LOG_FILE,
-    LOG_MAX_BYTES,
     NAME_ASK_THRESHOLD,
     NAME_ONLY_POSITION,
     NAME_THRESHOLD,
     RUN_MAX_AGE,
     SHORT_COMMANDS,
-    STOP_PHRASES,
     STARTUP_CHECK_DELAY,
     REPLY_RECENT,
     REPLY_WAIT,
     UNAVAILABLE_MESSAGE,
 )
+# The text rules live in gates.py so the STT proxy judges with exactly these; imported
+# back here because tests and config_flow reach them through this module.
+from .gates import (
+    _is_stop,
+    _name_match,
+    _only_fillers,
+    _remove_echo,
+    _strip_name,
+    append_line,
+    issue_id,
+    parse_names,
+    strip_addressed_name,
+)
 
 _LOGGER = logging.getLogger(__name__)
-
-_FILLERS = {"okay", "ok", "hey", "hello", "um", "uh", "please", "oh"}
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
     async_add_entities([SmartListeningAgent(entry)])
 
 
-def parse_names(value: Any) -> tuple[str, ...]:
-    """'Nova, Alexa' -> ('Nova', 'Alexa')."""
-    if isinstance(value, (list, tuple)):
-        items = value
-    else:
-        items = re.split(r"[,\n]", str(value or ""))
-    return tuple(n.strip() for n in items if n and n.strip())
+def _stt_enforcing(hass: HomeAssistant) -> set[str]:
+    """Config entries whose STT proxy platform runs in enforce mode.
 
-
-def _name_match(text: str, names: tuple[str, ...]) -> tuple[float, str | None, int, str]:
-    """Best fuzzy match of an assistant name: score, name, word position, words after it."""
-    words = re.findall(r"[a-z]+", text.lower())
-    best, best_name, pos, rest = 0.0, None, -1, ""
-    for name in names:
-        target = re.sub(r"[^a-z]", "", name.lower())
-        for i in range(len(words)):
-            for k in (1, 2):
-                if i + k <= len(words):
-                    r = difflib.SequenceMatcher(None, "".join(words[i : i + k]), target).ratio()
-                    if r > best:
-                        best, best_name, pos = r, name, i
-                        rest = " ".join(
-                            w for j, w in enumerate(words) if not i <= j < i + k and w not in _FILLERS
-                        )
-    return round(best, 2), best_name, pos, rest
+    While an entry is in here its agent skips its own gate: the enforcing proxy already
+    decided whether the speech was addressed to the assistant, and a second judge would
+    only re-litigate the same words (and re-ask the classifier). See stt_proxy.py."""
+    return (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get("stt_enforcing", set())
 
 
 def _local_fallthrough(result: conversation.ConversationResult) -> str | None:
@@ -165,120 +157,12 @@ def _silent(user_input: conversation.ConversationInput) -> conversation.Conversa
     )
 
 
-def _words(text: str) -> list[str]:
-    return [w for w in (re.sub(r"[^a-z0-9']", "", t.lower()) for t in text.split())]
-
-
-def _remove_echo(text: str, said: str) -> tuple[str, int]:
-    """Take out of a transcript every run of ECHO_MIN_WORDS or more words copied from what
-    the assistant just said (heard back from the speaker), wherever it is: "Did you want me
-    to switch them off? Stop. Also, are we lighting candles?" after that reply gives "Stop.".
-    Returns the rest (original wording) and how many words were taken out."""
-    tokens = text.split()
-    target = [w for w in _words(said) if w]
-    if len(target) < ECHO_MIN_WORDS:
-        return text, 0
-    keep = list(range(len(tokens)))
-    removed = 0
-    while True:
-        # Each pass takes out the copies it finds; a reply heard twice needs a second pass.
-        words = [re.sub(r"[^a-z0-9']", "", tokens[i].lower()) for i in keep]
-        idx = [k for k, w in enumerate(words) if w]  # punctuation-only tokens don't count
-        sm = difflib.SequenceMatcher(None, [words[k] for k in idx], target, autojunk=False)
-        drop: set[int] = set()
-        for block in sm.get_matching_blocks():
-            if block.size >= ECHO_MIN_WORDS:
-                drop.update(idx[block.a + j] for j in range(block.size))
-        if not drop:
-            break
-        removed += len(drop)
-        keep = [i for k, i in enumerate(keep) if k not in drop]
-    rest = " ".join(tokens[i] for i in keep)
-    if removed:
-        rest = rest.strip(" ,;:")
-    return rest, removed
-
-
-def _only_fillers(text: str) -> bool:
-    return all(w in ECHO_FILLERS for w in _words(text) if w)
-
-
-_STOP_RE = re.compile(
-    r"(?:^|(?<=[\s.,!?]))(?<![a-z'])("
-    + "|".join(re.escape(p).replace(r"\ ", r"\s+") for p in sorted(STOP_PHRASES, key=len, reverse=True))
-    + r")(?:[\s,]+please)?\s*(?:[.,!?]|$)",
-    re.IGNORECASE,
-)
-_NEGATIONS = ("don't", "dont", "do not", "not", "never", "can't", "cant", "won't", "wont", "didn't", "didnt")
-
-
-def _is_stop(text: str, names: tuple[str, ...]) -> bool:
-    """True if a sentence ends with a stop phrase ("Stop.", "Shut up!", "Stop, Lorelai."),
-    not "Stop the music" or "Don't stop."."""
-    clean = text
-    for name in names:
-        clean = re.sub(rf"\b{re.escape(name)}\b", "", clean, flags=re.IGNORECASE)
-    for m in _STOP_RE.finditer(clean):
-        before = clean[: m.start()].rstrip(" ,").lower()
-        if not any(before.endswith(n) for n in _NEGATIONS):
-            return True
-    return False
-
-
 def _spoken(user_input: conversation.ConversationInput, speech: str) -> conversation.ConversationResult:
     response = intent.IntentResponse(language=user_input.language)
     response.async_set_speech(speech)
     return conversation.ConversationResult(
         response=response, conversation_id=user_input.conversation_id, continue_conversation=False
     )
-
-
-_LEADING_FILLER = re.compile(r"^(?:hey|hello|hi|ok|okay|oh|um|uh)\b[\s,.!]*", re.IGNORECASE)
-_LEADING_FILLER_WORDS = {"hey", "hello", "hi", "ok", "okay", "oh", "um", "uh"}
-
-
-def _strip_name(text: str, names: tuple[str, ...]) -> str:
-    """The request without the assistant's name: "Lorelai, set a timer for 10 seconds"
-    -> "set a timer for 10 seconds". Same fuzzy match as _name_match; digits are kept."""
-    words = list(re.finditer(r"[A-Za-z]+", text))
-    best, span = 0.0, None
-    for name in names:
-        target = re.sub(r"[^a-z]", "", name.lower())
-        for i in range(len(words)):
-            for k in (1, 2):
-                if i + k <= len(words):
-                    joined = "".join(w.group(0).lower() for w in words[i : i + k])
-                    ratio = difflib.SequenceMatcher(None, joined, target).ratio()
-                    if ratio > best:
-                        best, span = ratio, (words[i].start(), words[i + k - 1].end())
-    if span is None or best < NAME_THRESHOLD:
-        return text.strip()
-    out = text[: span[0]] + text[span[1] :]
-    out = re.sub(r"^[\s,.!?:;-]+", "", out)
-    out = _LEADING_FILLER.sub("", out)
-    out = re.sub(r"\s*,\s*([.!?])", r"\1", out)
-    out = re.sub(r"\s+", " ", out).strip(" ,")
-    return out
-
-
-def strip_addressed_name(text: str, names: tuple[str, ...]) -> str:
-    """The request without a name that opens it: "hey jarvis, play X" -> "play X".
-
-    Strips only when the fuzzy-matched name starts the request (or follows a single
-    filler such as "hey") and words remain after it, so a request about something
-    named like the assistant ("play Jarvis") is passed through untouched.
-    """
-    score, _, pos, rest = _name_match(text, names)
-    if score < NAME_THRESHOLD or pos < 0 or pos > 1:
-        return text
-    if pos == 1:
-        first = re.findall(r"[a-z]+", text.lower())
-        if not first or first[0] not in _LEADING_FILLER_WORDS:
-            return text
-    if not rest.strip(" .,!?"):
-        return text
-    stripped = _strip_name(text, names)
-    return stripped if stripped.strip(" .,!?") else text
 
 
 def _unavailable(user_input: conversation.ConversationInput, name: str) -> conversation.ConversationResult:
@@ -288,19 +172,6 @@ def _unavailable(user_input: conversation.ConversationInput, name: str) -> conve
     return conversation.ConversationResult(
         response=response, conversation_id=user_input.conversation_id, continue_conversation=False
     )
-
-
-def issue_id(kind: str, entry_id: str) -> str:
-    """Repair issue id for an entry ("agent" or "classifier")."""
-    return f"{kind}_unavailable_{entry_id}"
-
-
-def _append(path: str, line: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    if os.path.exists(path) and os.path.getsize(path) > LOG_MAX_BYTES:
-        os.replace(path, path + ".1")
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
 
 
 class SmartListeningAgent(conversation.ConversationEntity):
@@ -377,6 +248,11 @@ class SmartListeningAgent(conversation.ConversationEntity):
         agents = self.hass.data.setdefault(DOMAIN, {}).setdefault("agents", {})
         agents[self.entity_id] = self
         self.async_on_remove(lambda: agents.pop(self.entity_id, None))
+        # Also findable by config entry, so the entry's STT proxy (stt_proxy.py) can
+        # peek at what this agent has been tracking for a device.
+        by_entry = self.hass.data.setdefault(DOMAIN, {}).setdefault("agents_by_entry", {})
+        by_entry[self._entry_id] = self
+        self.async_on_remove(lambda: by_entry.pop(self._entry_id, None))
 
         @callback
         def _is_listening(event_data) -> bool:
@@ -705,8 +581,14 @@ class SmartListeningAgent(conversation.ConversationEntity):
         if not self._is_speech_run(user_input.device_id):
             why = self._open_mic(user_input.device_id)
             if why == "reply":
-                # Judged like speech, with the follow-up check always asked.
-                rec = await self._assess(user_input, invited=True)
+                # Judged like speech, with the follow-up check always asked -- unless an
+                # enforcing STT proxy already judged this speech (it let it through because
+                # it is addressed to us; a second gate would only re-litigate it).
+                if self._entry_id in _stt_enforcing(self.hass):
+                    self._late_hint.pop(user_input.device_id or "", None)
+                    rec = self._prejudged(user_input)
+                else:
+                    rec = await self._assess(user_input, invited=True)
                 rec["kind"] = "open_mic"
                 if rec.get("reason") == "stop":
                     return self._stop(user_input, rec)
@@ -722,11 +604,48 @@ class SmartListeningAgent(conversation.ConversationEntity):
             self._log(rec)
             return result
 
-        rec = await self._assess(user_input)
+        if self._entry_id in _stt_enforcing(self.hass):
+            self._late_hint.pop(user_input.device_id or "", None)
+            rec = self._prejudged(user_input)
+        else:
+            rec = await self._assess(user_input)
         if not rec["answer"]:
             self._log(rec)
             return _silent(user_input)
         return await self._answer(user_input, rec)
+
+    def _prejudged(self, user_input: conversation.ConversationInput) -> dict[str, Any]:
+        """A record for speech an enforcing STT proxy already accepted."""
+        return {
+            "kind": "speech",
+            "device_id": user_input.device_id,
+            "text": user_input.text,
+            "answer": True,
+            "reason": "judged by the STT proxy",
+            "prejudged": True,
+        }
+
+    def stt_context(self, device_id: str | None) -> dict[str, Any] | None:
+        """What an STT proxy gating this entry needs to know about one device.
+
+        While this agent answers the entry's requests it tracks the last reply (its text
+        and when it ended), open-microphone invitations and run starts itself; a proxy
+        configured alongside peeks here instead of duplicating that tracking. After
+        cutover -- the agent removed, the pipeline talking to another assistant -- there
+        is nothing to peek at and callers fall back to their own satellite listeners,
+        which know timing but not reply text. None when the device is unknown."""
+        if not device_id:
+            return None
+        prev = self._last_reply.get(device_id)
+        invited = self._invited.get(device_id)
+        sat = self._satellite(device_id) or ""
+        return {
+            "reply_text": prev[1] if prev else "",
+            "reply_age": round(time.monotonic() - prev[0], 1) if prev else None,
+            "invited_age": round(time.monotonic() - invited[0], 1) if invited else None,
+            "run_after_reply": bool(self._run_after_reply.get(sat)),
+            "run_started": sat in self._run_started,
+        }
 
     def _stop(
         self, user_input: conversation.ConversationInput, rec: dict[str, Any]
@@ -959,13 +878,13 @@ class SmartListeningAgent(conversation.ConversationEntity):
         if not self._decision_log:
             return
         line = json.dumps(
-            {"ts": dt_util.now().isoformat(timespec="seconds"), "agent": self.entity_id, **rec},
+            {"ts": dt_util.now().isoformat(timespec="seconds"), "layer": "agent", "agent": self.entity_id, **rec},
             ensure_ascii=False,
         )
         self.hass.async_create_background_task(self._write(line), "smart_listening log")
 
     async def _write(self, line: str) -> None:
         try:
-            await self.hass.async_add_executor_job(_append, self.hass.config.path(LOG_FILE), line)
+            await self.hass.async_add_executor_job(append_line, self.hass.config.path(LOG_FILE), line)
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Could not write the decision log")

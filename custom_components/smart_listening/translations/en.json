@@ -64,7 +64,12 @@
           "wake_word_threshold": "Request threshold when the wake word was heard",
           "followup_threshold": "Follow-up threshold",
           "followup_seconds": "Follow-up window",
-          "decision_log": "Decision log"
+          "decision_log": "Decision log",
+          "stt_gate": "STT gate",
+          "stt_mode": "Gate mode",
+          "stt_devices": "Satellites to gate",
+          "stt_delegate": "Transcription engine",
+          "stt_fallback": "Fallback engine"
         },
         "data_description": {
           "target_agent": "The agent that answers accepted requests.",
@@ -75,7 +80,12 @@
           "wake_word_threshold": "Used instead when the device's wake word model also heard the name.",
           "followup_threshold": "How sure the classifier must be that speech after a reply, without the name, continues the conversation.",
           "followup_seconds": "How long after a reply speech without the name is checked as a follow-up. 0 turns follow-ups off.",
-          "decision_log": "Write every decision and its transcript to smart_listening/decisions.jsonl in the config folder. This records what people in the home say."
+          "decision_log": "Write every decision and its transcript to smart_listening/decisions.jsonl in the config folder. This records what people in the home say.",
+          "stt_gate": "Transcribe speech with a separate speech-to-text entity and decide, before Home Assistant's pipeline runs, whether it was addressed to this assistant. Pipelines then select the gate instead of the engine it transcribes with.",
+          "stt_mode": "Shadow logs what the gate would have decided and passes everything on. Enforce makes the verdict final: the agent's own gate is skipped, and rejected speech is never answered, spoken or saved to the chat history.",
+          "stt_devices": "The satellites whose speech this gate judges. Pick at least one when the gate is on.",
+          "stt_delegate": "The speech-to-text entity that does the actual transcription. The gate mirrors its capabilities, so it can stand in for it in every pipeline.",
+          "stt_fallback": "Optional. A second engine, tried when the first fails on a request; the audio is replayed to it."
         }
       },
       "classifier": {
@@ -107,7 +117,10 @@
       "invalid_clef_model": "Enter clef or clef-flash.",
       "backup_is_self": "Choose a different agent: a Smart Listening agent cannot be its own backup.",
       "no_entity": "Choose a decision model.",
-      "not_a_decision_model": "That entity cannot evaluate questions. Choose a registered decision model, for example one added through the Local OpenAI LLM integration."
+      "not_a_decision_model": "That entity cannot evaluate questions. Choose a registered decision model, for example one added through the Local OpenAI LLM integration.",
+      "no_devices": "Pick at least one satellite for the gate to listen to.",
+      "no_engine": "Pick the speech-to-text entity that does the transcription.",
+      "fallback_is_delegate": "The fallback must be a different entity than the main engine."
     },
     "abort": {
       "no_decision_models": "No decision model entities are registered. Add one from an integration such as Local OpenAI LLM, then open the Smart Listening options again."

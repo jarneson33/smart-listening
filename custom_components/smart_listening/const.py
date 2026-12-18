@@ -31,6 +31,22 @@ CONF_FOLLOWUP_THRESHOLD = "followup_threshold"
 CONF_FOLLOWUP_SECONDS = "followup_seconds"
 CONF_DECISION_LOG = "decision_log"
 
+# --- STT proxy (optional second gate in front of the Assist pipeline) --------------
+CONF_STT_GATE = "stt_gate"
+# assist_satellite entity ids whose speech this entry's proxy gates.
+CONF_STT_DEVICES = "stt_devices"
+# The speech-to-text entity that does the actual transcription.
+CONF_STT_DELEGATE = "stt_delegate"
+# Optional second engine, used when the delegate fails on a request.
+CONF_STT_FALLBACK = "stt_fallback"
+CONF_STT_MODE = "stt_mode"
+# Shadow logs what the gate would have decided and passes everything on; enforce
+# withholds the transcript of rejected speech, so nothing is answered or logged to
+# the chat history (the pipeline raises stt-no-text-recognized on an empty result).
+STT_MODE_SHADOW = "shadow"
+STT_MODE_ENFORCE = "enforce"
+STT_MODES = (STT_MODE_SHADOW, STT_MODE_ENFORCE)
+
 # Classifier backends
 CLASSIFIER_CLEF = "clef"
 CLASSIFIER_JEV = "jev"
@@ -98,6 +114,13 @@ DEFAULTS = {
     # Write every decision, with its transcript, to LOG_FILE. Off by default: it records
     # what people in the house say.
     CONF_DECISION_LOG: False,
+    # The STT proxy stays off; an entry that turns it on picks its satellites, the
+    # transcription engine and the mode there.
+    CONF_STT_GATE: False,
+    CONF_STT_DEVICES: [],
+    CONF_STT_DELEGATE: "",
+    CONF_STT_FALLBACK: "",
+    CONF_STT_MODE: STT_MODE_SHADOW,
 }
 
 CLASSIFIER_TIMEOUT = 30
@@ -175,3 +198,14 @@ STOP_PHRASES = (
 
 LOG_FILE = "smart_listening/decisions.jsonl"
 LOG_MAX_BYTES = 20_000_000
+
+# STT proxy timing. One transcription may take this long before the fallback engine
+# (or an error) takes over.
+STT_SPEECH_TIMEOUT = 30
+# Audio kept in memory per request, for replaying to the fallback engine (~60 s of
+# 16 kHz 16-bit mono). Beyond this the buffer stops growing and a failed primary
+# cannot be replayed.
+STT_BUFFER_MAX_BYTES = 2_000_000
+# The delegate engine may load late (like agents); retry resolving it this often.
+STT_RESOLVE_TRIES = 12
+STT_RESOLVE_DELAY = 5
