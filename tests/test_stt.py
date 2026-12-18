@@ -6,7 +6,10 @@ Run: pytest tests (needs the homeassistant package installed).
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import inspect
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -555,3 +558,72 @@ def test_every_event_bus_listener_and_filter_is_a_callback():
                     if kw.value.id in local_funcs and kw.value.id not in decorated:
                         problems.append(f"{path.name}:{call.lineno} passes undecorated {kw.value.id} to the bus")
     assert not problems, "undecorated bus listener(s): " + "; ".join(problems)
+
+
+# The decision-log writer ----------------------------------------------------------------------------
+
+
+def strict_hass(tmp_path):
+    """A hass double enforcing what the real task APIs enforce: async_create_task
+    (and the asyncio.Task behind it) accepts coroutines only. 0.10.3 handed the
+    executor job's Future to it and crashed every logged request inside
+    speech-to-text; this double makes that regression fail loudly."""
+    pending: list = []
+
+    def _create(target, name=None):
+        if not inspect.iscoroutine(target):
+            raise TypeError(f"a coroutine was expected, got {type(target).__name__}")
+        t = asyncio.ensure_future(target)
+        pending.append(t)
+        return t
+
+    def _executor(fn, *args):
+        return asyncio.get_running_loop().run_in_executor(None, fn, *args)
+
+    hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda e: None),
+        data={},
+        config=SimpleNamespace(path=lambda p: str(tmp_path / Path(p).name)),
+        async_create_task=_create,
+        async_create_background_task=_create,
+        async_add_executor_job=_executor,
+    )
+    return hass, pending
+
+
+def log_proxy(monkeypatch, tmp_path):
+    entry = SimpleNamespace(entry_id="e1", title="Nova", data={}, options={})
+    proxy = slp.SmartListeningSTTProxy(entry, {**DEFAULTS, CONF_NAMES: "Nova", CONF_DECISION_LOG: True})
+    hass, pending = strict_hass(tmp_path)
+    proxy.hass = hass
+    proxy._entity_id = "stt.nova_gate"
+    return proxy, hass, pending
+
+
+@pytest.mark.asyncio
+async def test_decision_log_write_goes_through_the_real_task_api(monkeypatch, tmp_path):
+    # Every decision must schedule a coroutine -- never the executor job's
+    # Future -- and the line must actually reach the file.
+    proxy, hass, pending = log_proxy(monkeypatch, tmp_path)
+    proxy._record(verdict=None, text="turn on the lights", engine_used="stt.whisper", ms=12, reason="unit test")
+    assert pending, "no background write was scheduled"
+    await asyncio.gather(*pending)
+    lines = Path(hass.config.path(slp.LOG_FILE)).read_text(encoding="utf-8").strip().splitlines()
+    rec = json.loads(lines[-1])
+    assert rec["layer"] == "stt" and rec["verdict"] == "passthrough"
+    assert rec["text"] == "turn on the lights" and rec["ms"] == 12
+
+
+@pytest.mark.asyncio
+async def test_decision_log_failure_never_breaks_speech(monkeypatch, tmp_path):
+    # A logging failure of any kind (disk full, permissions) is logged, never
+    # raised: bookkeeping must not be able to take the transcription down.
+    proxy, hass, pending = log_proxy(monkeypatch, tmp_path)
+
+    def _boom(fn, *args):
+        raise OSError("disk full")
+
+    hass.async_add_executor_job = _boom
+    proxy._record(verdict=None, text="hello", engine_used="stt.whisper", ms=3)
+    await asyncio.gather(*pending)  # _write swallows the failure
+    assert not Path(hass.config.path(slp.LOG_FILE)).exists()

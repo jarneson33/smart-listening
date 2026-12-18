@@ -828,9 +828,20 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             line = json.dumps(rec, ensure_ascii=False, default=str)
         except (TypeError, ValueError):
             return
-        self.hass.async_create_task(
-            self.hass.async_add_executor_job(append_line, self.hass.config.path(LOG_FILE), line)
-        )
+        # Hand the task API a coroutine, never the executor job's Future:
+        # hass.async_create_task (and asyncio.Task behind it) only accepts
+        # coroutines -- passing the Future raised TypeError inside speech-to-text
+        # and took the whole request down with it (0.10.3). Same shape as the
+        # agent's own writer in conversation.py.
+        self.hass.async_create_background_task(self._write(line), "smart_listening log")
+
+    async def _write(self, line: str) -> None:
+        """Append one decision line off the event loop. A failed write is logged,
+        never raised: bookkeeping must not be able to break speech."""
+        try:
+            await self.hass.async_add_executor_job(append_line, self.hass.config.path(LOG_FILE), line)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Could not write the decision log")
 
 
 # Platform setup -------------------------------------------------------------------------
