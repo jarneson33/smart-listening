@@ -11,11 +11,12 @@
 # Once the PR merges and a release ships, switch the satellite1 pin back to that
 # release tag and delete the two ext_comp_* substitutions.
 #
-# XMOS firmware MUST be pinned to v1.1.0-beta.2: the PR branch defaults to
-# v1.1.0-beta.1, whose audio-pipeline memory crash kills the mic pipeline after
-# a while (wake word stops responding until reboot).
+# No XMOS override needed: the branch defaults xmos_fw_version to v1.2.0-beta.0
+# and auto-flashes it to the XMOS on first boot. The old v1.1.0-beta.1 ->
+# v1.1.0-beta.2 crash workaround is obsolete; if audio ever misbehaves on the
+# new default, set xmos_fw_version: v1.1.0 (stable) as a fallback.
 #
-# Pin the smart_listening ref to a commit SHA (shown) so branch moves don't
+# Pin the smart_listening ref to a release tag (shown) so branch moves don't
 # silently change your firmware.
 
 substitutions:
@@ -23,8 +24,7 @@ substitutions:
   friendly_name: "Satellite1 Smart Listening"
   ext_comp_repo_url: https://github.com/romiroprg/Satellite1-ESPHome
   ext_comp_repo_ref: fix/esphome-2026.11-audio-dacs
-  xmos_fw_version: v1.1.0-beta.2
 
 packages:
   satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
-  smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@9306942024f893009dc3be5ae500ca0a571a9404
+  smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@v0.11.0
