@@ -516,6 +516,36 @@ def test_a_classifier_that_cannot_start_degrades_to_the_text_rules(monkeypatch):
     assert proxy._classifier is None
 
 
+def test_the_configured_classifier_reaches_the_gate(monkeypatch):
+    # Regression: the gate is built in __init__, long before the classifier exists
+    # (hass arrives with platform setup). _setup_classifier must re-hand the gate
+    # around the classifier it just built -- otherwise every decision silently
+    # falls through to the bare name rules and follow-ups can never be classified.
+    sentinel = object()
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine()})
+    monkeypatch.setattr(slp, "make_classifier", lambda *a, **k: sentinel)
+    proxy._classifier_kind = "ai_task"
+    proxy._classifier_opts = ("", "", "", "", "", "ai_task.decider")
+    assert proxy._gate._classifier is None  # not wired until setup runs
+    proxy._setup_classifier()
+    assert proxy._classifier is sentinel
+    assert proxy._gate._classifier is sentinel
+
+
+def test_a_degraded_classifier_leaves_the_gate_on_the_text_rules(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine()})
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("no such backend")
+
+    monkeypatch.setattr(slp, "make_classifier", boom)
+    proxy._classifier_kind = "ai_task"
+    proxy._classifier_opts = ("", "", "", "", "", "ai_task.decider")
+    proxy._setup_classifier()
+    assert proxy._classifier is None
+    assert proxy._gate._classifier is None  # explicit degradation, not an ordering accident
+
+
 def test_every_event_bus_listener_and_filter_is_a_callback():
     # HA rejects event filters passed to the state-change bus unless they are
     # marked @callback. An undecorated closure raised HomeAssistantError mid
