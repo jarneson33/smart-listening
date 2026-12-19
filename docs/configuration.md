@@ -2,7 +2,7 @@
 
 ← Back to the [Smart Listening README](../README.md)
 
-Open **Smart Listening → Configure** on the agent to change any setting. Changes apply straight away, without a restart.
+Open **Smart Listening → Configure** on the agent to change any setting. Configure opens on a menu that splits the settings in two: **Agent settings** and **STT gate settings**. Changes apply straight away, without a restart.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

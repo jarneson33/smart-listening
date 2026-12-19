@@ -11,13 +11,21 @@ from custom_components.smart_listening.const import (
     CLASSIFIER_CLEF,
     CLASSIFIER_JEV,
     CONF_ADDRESS_THRESHOLD,
+    CONF_AGENT_TIMEOUT,
+    CONF_BACKUP_AGENT,
     CONF_CLASSIFIER,
     CONF_CLASSIFIER_API_KEY,
     CONF_CLASSIFIER_ENTITY,
     CONF_CLASSIFIER_MODEL,
     CONF_CLASSIFIER_URL,
+    CONF_DECISION_LOG,
+    CONF_FOLLOWUP_SECONDS,
+    CONF_FOLLOWUP_THRESHOLD,
     CONF_NAMES,
+    CONF_STT_DELEGATE,
+    CONF_STT_FALLBACK,
     CONF_TARGET_AGENT,
+    CONF_WAKE_WORD_THRESHOLD,
 )
 
 
@@ -221,6 +229,10 @@ def _capture(flow):
         seen["form"] = kw
         return {"type": "form", **kw}
 
+    def menu(**kw):
+        seen["menu"] = kw
+        return {"type": "menu", **kw}
+
     def create(data=None, title=None):
         seen["entry"] = data
         return {"type": "create_entry"}
@@ -230,6 +242,7 @@ def _capture(flow):
         return {"type": "abort"}
 
     flow.async_show_form = show
+    flow.async_show_menu = menu
     flow.async_create_entry = create
     flow.async_abort = abort
     return seen
@@ -254,10 +267,47 @@ def _options_flow(options):
     return flow, _capture(flow), hass
 
 
-def test_general_options_step_offers_no_endpoint_fields():
-    """The URL / model / API key / entity fields are not on the general screen at all."""
-    flow, seen, _ = _options_flow({CONF_CLASSIFIER: CLASSIFIER_CLEF, CONF_CLASSIFIER_URL: "http://x/v1/systemone"})
+def test_configure_opens_on_a_menu_splitting_agent_and_gate():
+    """The options flow starts with a menu, not one combined form."""
+    flow, seen, _ = _options_flow({})
     asyncio.run(flow.async_step_init(None))
+    assert seen["menu"]["menu_options"] == ["agent", "gate"]
+    assert "form" not in seen
+
+
+def test_agent_step_offers_only_the_agent_fields():
+    """The agent half carries who answers; the gate's classifier and engines stay off its screen."""
+    flow, seen, _ = _options_flow({CONF_CLASSIFIER: CLASSIFIER_CLEF, CONF_CLASSIFIER_URL: "http://x/v1/systemone"})
+    asyncio.run(flow.async_step_agent(None))
+    names = _field_names(seen["form"]["data_schema"])
+    assert names == {CONF_TARGET_AGENT, CONF_BACKUP_AGENT, CONF_AGENT_TIMEOUT, CONF_NAMES}
+    for gone in (CONF_CLASSIFIER, CONF_ADDRESS_THRESHOLD, CONF_STT_DELEGATE, CONF_CLASSIFIER_URL):
+        assert gone not in names
+
+
+def test_gate_step_offers_only_the_gate_fields():
+    """The gate half carries the classifier, thresholds and engines; the agent fields stay off its screen."""
+    flow, seen, _ = _options_flow({CONF_CLASSIFIER: CLASSIFIER_CLEF, CONF_CLASSIFIER_URL: "http://x/v1/systemone"})
+    asyncio.run(flow.async_step_gate(None))
+    names = _field_names(seen["form"]["data_schema"])
+    assert names == {
+        CONF_CLASSIFIER,
+        CONF_ADDRESS_THRESHOLD,
+        CONF_WAKE_WORD_THRESHOLD,
+        CONF_FOLLOWUP_THRESHOLD,
+        CONF_FOLLOWUP_SECONDS,
+        CONF_DECISION_LOG,
+        CONF_STT_DELEGATE,
+        CONF_STT_FALLBACK,
+    }
+    for gone in (CONF_TARGET_AGENT, CONF_NAMES, CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL):
+        assert gone not in names
+
+
+def test_gate_step_offers_no_endpoint_fields():
+    """The URL / model / API key / entity fields are not on the gate screen at all."""
+    flow, seen, _ = _options_flow({CONF_CLASSIFIER: CLASSIFIER_CLEF, CONF_CLASSIFIER_URL: "http://x/v1/systemone"})
+    asyncio.run(flow.async_step_gate(None))
     names = _field_names(seen["form"]["data_schema"])
     assert CONF_CLASSIFIER in names  # the picker stays
     for gone in (CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL, CONF_CLASSIFIER_API_KEY, CONF_CLASSIFIER_ENTITY):
@@ -265,7 +315,7 @@ def test_general_options_step_offers_no_endpoint_fields():
 
 
 def test_changing_to_a_decision_model_in_options_asks_only_for_the_entity():
-    """Switching the classifier no longer drags URL/key fields onto the screen."""
+    """Switching the classifier on the gate screen chains straight to the entity picker."""
     flow, seen, _ = _options_flow(
         {
             CONF_CLASSIFIER: CLASSIFIER_CLEF,
@@ -275,12 +325,10 @@ def test_changing_to_a_decision_model_in_options_asks_only_for_the_entity():
         }
     )
     change = {
-        CONF_NAMES: "Nova",
-        CONF_TARGET_AGENT: "conversation.main",
         CONF_CLASSIFIER: CLASSIFIER_AI_TASK,
         CONF_ADDRESS_THRESHOLD: 0.5,
     }
-    asyncio.run(flow.async_step_init(change))
+    asyncio.run(flow.async_step_gate(change))
     # straight on to the classifier step, which offers only the entity picker
     assert _field_names(seen["form"]["data_schema"]) == {CONF_CLASSIFIER_ENTITY}
 

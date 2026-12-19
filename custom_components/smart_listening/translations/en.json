@@ -6,12 +6,20 @@
         "description": "Voice PE devices with the Smart Listening firmware start a request whenever they hear speech. This agent decides which speech is meant for the assistant and passes only that on.",
         "data": {
           "target_agent": "Conversation agent",
-          "assistant_names": "Assistant names",
-          "classifier": "Classifier"
+          "assistant_names": "Assistant names"
         },
         "data_description": {
           "target_agent": "The agent that answers accepted requests, for example your LLM or Assist agent.",
-          "assistant_names": "Names the assistant answers to, separated by commas. The first is the main name.",
+          "assistant_names": "Names the assistant answers to, separated by commas. The first is the main name."
+        }
+      },
+      "gate": {
+        "title": "STT gate",
+        "description": "Smart Listening judges every overheard utterance before it is passed on. Choose the classifier that makes that judgement; its endpoint settings come next.",
+        "data": {
+          "classifier": "Classifier"
+        },
+        "data_description": {
           "classifier": "How overheard speech is judged when it contains the name or follows a reply."
         }
       },
@@ -53,11 +61,31 @@
     "step": {
       "init": {
         "title": "Smart Listening settings",
+        "description": "Choose the settings you want to change.",
+        "menu_options": {
+          "agent": "Agent settings",
+          "gate": "STT gate settings"
+        }
+      },
+      "agent": {
+        "title": "Agent settings",
+        "description": "Who answers forwarded requests, and what to call them.",
         "data": {
           "target_agent": "Conversation agent",
           "backup_agent": "Backup conversation agent",
           "agent_timeout": "Agent timeout",
-          "assistant_names": "Assistant names",
+          "assistant_names": "Assistant names"
+        },
+        "data_description": {
+          "target_agent": "The agent every forwarded request is answered by. Deciding what counts as a request happens at the STT gate, not here.",
+          "backup_agent": "Optional. Answers when the main agent is missing, fails, times out or reports a server error. Leave empty to say that the assistant isn't available instead.",
+          "agent_timeout": "How long an agent may take to answer before it counts as failed."
+        }
+      },
+      "gate": {
+        "title": "STT gate settings",
+        "description": "How overheard speech is judged, and what transcribes it.",
+        "data": {
           "classifier": "Classifier",
           "address_threshold": "Request threshold",
           "wake_word_threshold": "Request threshold when the wake word was heard",
@@ -68,9 +96,7 @@
           "stt_fallback": "Fallback engine"
         },
         "data_description": {
-          "target_agent": "The agent every forwarded request is answered by. Deciding what counts as a request happens at the STT gate, not here.",
-          "backup_agent": "Optional. Answers when the main agent is missing, fails, times out or reports a server error. Leave empty to say that the assistant isn't available instead.",
-          "agent_timeout": "How long an agent may take to answer before it counts as failed.",
+          "classifier": "How overheard speech is judged when it contains the name or follows a reply.",
           "address_threshold": "How sure the classifier must be that speech containing the name is a request. Higher means fewer false replies and more missed requests.",
           "wake_word_threshold": "Used instead when the device's wake word model also heard the name.",
           "followup_threshold": "How sure the classifier must be that speech after a reply, without the name, continues the conversation.",

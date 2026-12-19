@@ -81,10 +81,12 @@ Later versions arrive as normal HACS updates — each GitHub release (tagged fro
 
 ### 1. Add a Smart Listening agent
 
-Go to **Settings → Devices & services → Add integration → Smart Listening** and choose:
+Go to **Settings → Devices & services → Add integration → Smart Listening**. Setup asks in two steps: first the **agent** —
 - **Conversation agent**: the agent that answers accepted requests
 - **Assistant names**: the names the assistant answers to, separated by commas, for example `Nova, Hey Nova`. The first is the main name
-- **Classifier**: how speech containing the name is judged
+
+then the **STT gate**:
+- **Classifier**: how speech containing the name is judged, and its endpoint settings
 
 This creates a conversation agent called **Smart Listening - Nova**.
 
@@ -157,7 +159,7 @@ With the switch on:
 
 ## Configuration
 
-Open **Smart Listening → Configure** on the agent to change any setting. Changes apply straight away, without a restart. The full reference lives in the docs:
+Open **Smart Listening → Configure** on the agent to change any setting. Configure opens on a menu that splits the settings in two: **Agent settings** (who answers forwarded requests, and what to call them) and **STT gate settings** (how overheard speech is judged and what transcribes it). Changes apply straight away, without a restart. The full reference lives in the docs:
 
 - **[Configuration reference](docs/configuration.md)** — every setting and its default, plus how to tune the thresholds
 - **[Classifiers](docs/classifiers.md)** — the classifier options (Clef, local or on Cloudflare Workers AI, Jev, a Home Assistant decision model, any OpenAI-compatible endpoint, name only) and measured comparisons
