@@ -117,7 +117,7 @@ The package is written against stock firmware 26.9.0. It replaces some of the st
 
 **Satellite1**
 
-The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, take both the base config and the custom components from `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs` (the example below is set up that way). That branch defaults `xmos_fw_version` to `v1.1.0-beta.1`, which has an audio-pipeline memory crash that kills the mic after a while — override the substitution to `v1.1.0-beta.2`.
+The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, take both the base config and the custom components from `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs` (the example below is set up that way). No XMOS override is needed: the branch defaults `xmos_fw_version` to `v1.2.0-beta.0` and auto-flashes it to the XMOS on first boot. (Older guides said to pin `v1.1.0-beta.2` because `v1.1.0-beta.1` had a memory crash that killed the mic; that is obsolete — if audio ever misbehaves on the new default, fall back to `v1.1.0` stable.)
 
 1. Copy [`esphome/smart-listening-sat1.yaml`](esphome/smart-listening-sat1.yaml) to `/config/esphome/packages/smart-listening-sat1.yaml`
 2. In the Device Builder, edit the Satellite1 and add the package **after** the Satellite1 base package:
@@ -130,7 +130,7 @@ The Satellite1 firmware itself does not compile against 2026.11 until [FuturePro
 
 3. Install the firmware
 
-[`examples/satellite1.yaml`](examples/satellite1.yaml) is a complete ready-made device config, including the `ext_comp_repo_url`/`ext_comp_repo_ref` and `xmos_fw_version` substitutions and a pinned commit for reproducible builds ([`examples/satellite1-dashboard.yaml`](examples/satellite1-dashboard.yaml) is the dashboard-style variant). Pin the `smart_listening` ref to a release tag or commit SHA rather than `main` so branch moves never silently change your firmware.
+[`examples/satellite1.yaml`](examples/satellite1.yaml) is a complete ready-made device config, including the `ext_comp_repo_url`/`ext_comp_repo_ref` substitutions and pinned refs for reproducible builds ([`examples/satellite1-dashboard.yaml`](examples/satellite1-dashboard.yaml) is the dashboard-style variant). Pin the `smart_listening` ref to a release tag or commit SHA rather than `main` so branch moves never silently change your firmware.
 
 ### 4. Turn it on
 
