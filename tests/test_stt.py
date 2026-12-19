@@ -92,6 +92,43 @@ async def test_stop_mid_sentence_is_not_a_stop():
 
 
 @pytest.mark.asyncio
+async def test_stop_word_inside_side_talk_is_not_a_stop():
+    # Real decision-log line (v0.10.5): side talk containing a stray "Stop."
+    # sentence was accepted by the stop rule, and the reply it produced opened
+    # a follow-up window that swallowed the next speech.
+    for text in ("Stop. You do not have a PhD.", "Don't stop. Keep going."):
+        v = await judge(text)
+        assert not v.answer, text
+        assert v.source != "stop-rule", text
+
+
+@pytest.mark.asyncio
+async def test_stop_with_name_and_courtesy_is_still_a_stop():
+    for text in ("Nova, stop!", "Stop, please.", "Stop. Thank you.", "Nova, shut up now"):
+        v = await judge(text)
+        assert v.answer and v.source == "stop-rule", text
+
+
+@pytest.mark.asyncio
+async def test_named_stop_with_music_bleed_is_still_a_stop():
+    # Music playing, user says "Hey Jarvis stop": lyric words ride along before
+    # and after, so the whole-utterance rule cannot apply -- but naming the
+    # assistant makes the cancellation clear.
+    for text in ("Hey Nova stop", "hey nova stop singin in the rain", "Nova stop the noise"):
+        v = await judge(text)
+        assert v.answer and v.source == "stop-rule", text
+
+
+@pytest.mark.asyncio
+async def test_named_stop_negated_or_described_is_not_a_stop_command():
+    # The guard on the named route: a stop phrase framed as a negation or a
+    # description is not a cancellation, even with the name in the utterance.
+    for text in ("Nova don't stop", "why did Nova stop working", "is Nova stopping the music"):
+        v = await judge(text)
+        assert v.source != "stop-rule", text
+
+
+@pytest.mark.asyncio
 async def test_name_only_is_rejected():
     v = await judge("Nova", StubClassifier())
     assert not v.answer and v.reason == "name only"
