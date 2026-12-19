@@ -299,14 +299,13 @@ class SmartListeningConfigFlow(ConfigFlow, domain=DOMAIN):
         return SmartListeningOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The agent half of the setup: who answers, and what to call them."""
         errors: dict[str, str] = {}
         if user_input is not None:
             _validate_basics(user_input, errors)
             if not errors:
                 self._data = {**DEFAULTS, **user_input}
-                if user_input[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
-                    return self._create()
-                return await self.async_step_classifier()
+                return await self.async_step_gate()
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -314,12 +313,26 @@ class SmartListeningConfigFlow(ConfigFlow, domain=DOMAIN):
                     {
                         vol.Required(CONF_TARGET_AGENT): _AGENT,
                         vol.Required(CONF_NAMES): _TEXT,
-                        vol.Required(CONF_CLASSIFIER, default=CLASSIFIER_CLEF): _CLASSIFIER,
                     }
                 ),
                 user_input or {},
             ),
             errors=errors,
+        )
+
+    async def async_step_gate(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The gate half of the setup: how overheard speech is judged."""
+        if user_input is not None:
+            self._data[CONF_CLASSIFIER] = user_input[CONF_CLASSIFIER]
+            if self._data[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
+                return self._create()
+            return await self.async_step_classifier()
+        return self.async_show_form(
+            step_id="gate",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_CLASSIFIER, default=CLASSIFIER_CLEF): _CLASSIFIER}),
+                {CONF_CLASSIFIER: (user_input or {}).get(CONF_CLASSIFIER) or CLASSIFIER_CLEF},
+            ),
         )
 
     async def async_step_classifier(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -351,30 +364,31 @@ class SmartListeningConfigFlow(ConfigFlow, domain=DOMAIN):
 class SmartListeningOptionsFlow(OptionsFlow):
     """Change an agent's settings (the entry reloads; no restart needed).
 
-    Two steps, like the setup flow: the general settings first, then only the endpoint
-    settings the chosen classifier actually needs. A decision model inherits its server,
-    model and key from the integration that registered it, so that step is just the
-    entity picker -- no URL or API key anywhere."""
+    Configure opens on a menu that splits the settings the way the integration does:
+    the agent (who answers forwarded requests) and the STT gate (how overheard speech
+    is judged). The gate chains on to only the endpoint settings the chosen classifier
+    actually needs. A decision model inherits its server, model and key from the
+    integration that registered it, so that step is just the entity picker -- no URL
+    or API key anywhere."""
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["agent", "gate"])
+
+    async def async_step_agent(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The agent half of the settings: who answers, and what to call them."""
         errors: dict[str, str] = {}
         current = {**DEFAULTS, **self.config_entry.options}
         if user_input is not None:
             candidate = {**current, **user_input}
             _clear_omitted(user_input, candidate, (CONF_BACKUP_AGENT,))
-            _switch_classifier(current, candidate)
             _validate_basics(candidate, errors)
-            _validate_stt(candidate, errors)
             if not errors:
-                if candidate[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
-                    return self._finish(candidate)
-                self._data = candidate
-                return await self.async_step_classifier()
+                return self._finish(candidate)
         return self.async_show_form(
-            step_id="init",
+            step_id="agent",
             data_schema=self.add_suggested_values_to_schema(
                 vol.Schema(
                     {
@@ -382,6 +396,33 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Optional(CONF_BACKUP_AGENT): _AGENT,
                         vol.Required(CONF_AGENT_TIMEOUT): _TIMEOUT,
                         vol.Required(CONF_NAMES): _TEXT,
+                    }
+                ),
+                user_input or {
+                    k: v for k, v in current.items() if not (k == CONF_BACKUP_AGENT and not v)
+                },
+            ),
+            errors=errors,
+        )
+
+    async def async_step_gate(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The gate half of the settings: how overheard speech is judged and transcribed."""
+        errors: dict[str, str] = {}
+        current = {**DEFAULTS, **self.config_entry.options}
+        if user_input is not None:
+            candidate = {**current, **user_input}
+            _switch_classifier(current, candidate)
+            _validate_stt(candidate, errors)
+            if not errors:
+                if candidate[CONF_CLASSIFIER] == CLASSIFIER_NAME_ONLY:
+                    return self._finish(candidate)
+                self._data = candidate
+                return await self.async_step_classifier()
+        return self.async_show_form(
+            step_id="gate",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
                         vol.Required(CONF_CLASSIFIER): _CLASSIFIER,
                         vol.Required(CONF_ADDRESS_THRESHOLD): _PROBABILITY,
                         vol.Required(CONF_WAKE_WORD_THRESHOLD): _PROBABILITY,
@@ -392,9 +433,7 @@ class SmartListeningOptionsFlow(OptionsFlow):
                         vol.Optional(CONF_STT_FALLBACK): _STT_ENGINE,
                     }
                 ),
-                user_input or {
-                    k: v for k, v in current.items() if not (k == CONF_BACKUP_AGENT and not v)
-                },
+                user_input or current,
             ),
             errors=errors,
         )
