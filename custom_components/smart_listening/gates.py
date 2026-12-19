@@ -90,24 +90,109 @@ def _only_fillers(text: str) -> bool:
     return all(w in ECHO_FILLERS for w in _words(text) if w)
 
 
-_STOP_RE = re.compile(
-    r"(?:^|(?<=[\s.,!?]))(?<![a-z'])("
-    + "|".join(re.escape(p).replace(r"\ ", r"\s+") for p in sorted(STOP_PHRASES, key=len, reverse=True))
-    + r")(?:[\s,]+please)?\s*(?:[.,!?]|$)",
-    re.IGNORECASE,
+# A stop verdict is whole-utterance: EVERY sentence must be a stop phrase once the
+# assistant's name and courtesy words are removed. The old regex matched a stop
+# phrase anywhere an utterance had a sentence boundary, which accepted side talk
+# like "Stop. You do not have a PhD." as a stop command -- and the reply that
+# produced then opened a follow-up window that swallowed the next speech.
+# Courtesy-only sentences ("Thank you.") ride along with a real stop.
+_STOP_SENTENCE_RE = re.compile(r"[.!?]+")
+_STOP_COURTESY = frozenset(
+    {
+        "please", "oh", "okay", "ok", "um", "uh", "hey", "hello", "hi",
+        "thanks", "thank", "you", "so", "much", "now",
+    }
 )
-_NEGATIONS = ("don't", "dont", "do not", "not", "never", "can't", "cant", "won't", "wont", "didn't", "didnt")
+_STOP_PHRASE_TUPLES = frozenset(
+    tuple(re.findall(r"[a-z']+", phrase.lower())) for phrase in STOP_PHRASES
+)
 
 
 def _is_stop(text: str, names: tuple[str, ...]) -> bool:
-    """True if a sentence ends with a stop phrase ("Stop.", "Shut up!", "Stop, Lorelai."),
-    not "Stop the music" or "Don't stop."."""
+    """True when the utterance is a stop command, by either route:
+
+    1. The WHOLE utterance is a stop: every sentence, with the assistant's name and
+       courtesy words ("please", "thank you") removed, is one of STOP_PHRASES
+       ("Stop.", "Shut up!", "Jarvis, stop, please.", "Stop. Thank you.").
+    2. The assistant is NAMED and a stop phrase appears unblocked ("Hey Jarvis stop"
+       said over playing music, with lyric words riding along). A stop phrase framed
+       as a question or a description ("why did Jarvis stop working", "Jarvis, don't
+       stop") is not a command and falls through to the normal rules.
+
+    Side talk that merely contains a stop word and never names the assistant --
+    "Stop. You do not have a PhD.", "Stop the music" -- is not a stop."""
+    if _whole_utterance_is_stop(text, names):
+        return True
+    return _named_stop(text, names)
+
+
+def _whole_utterance_is_stop(text: str, names: tuple[str, ...]) -> bool:
     clean = text
     for name in names:
         clean = re.sub(rf"\b{re.escape(name)}\b", "", clean, flags=re.IGNORECASE)
-    for m in _STOP_RE.finditer(clean):
-        before = clean[: m.start()].rstrip(" ,").lower()
-        if not any(before.endswith(n) for n in _NEGATIONS):
+    real = 0
+    for clause in _STOP_SENTENCE_RE.split(clean):
+        words = re.findall(r"[a-z']+", clause.lower())
+        while words and words[0] in _STOP_COURTESY:
+            words.pop(0)
+        while words and words[-1] in _STOP_COURTESY:
+            words.pop()
+        if not words:
+            continue  # a courtesy-only sentence rides along with the stop
+        if tuple(words) in _STOP_PHRASE_TUPLES:
+            real += 1
+        elif not all(w in _STOP_COURTESY for w in words):
+            return False  # a sentence with content of its own: not a stop command
+    return real > 0
+
+
+# Words that turn a stop phrase into a description or a question rather than a
+# command: negations ("don't stop"), auxiliaries marking a statement ("why did
+# Jarvis stop working", "is Alexa stopping"), and question words. A stop phrase
+# preceded by one of these is not a cancellation. Courtesy words ("please",
+# "thank you") and fillers ("hey", "um") are NOT in this set -- they ride along.
+_STOP_NON_COMMAND_BEFORE = frozenset(
+    {
+        # negations
+        "don't", "dont", "doesn't", "doesnt", "didnt", "didn't", "isn't", "isnt",
+        "wasn't", "wasnt", "aren't", "arent", "won't", "wont", "wouldn't",
+        "wouldnt", "can't", "cant", "cannot", "never", "not", "no",
+        # auxiliaries and copulas that mark a description, not a command
+        "am", "is", "are", "was", "were", "be", "been", "being", "do", "does",
+        "did", "will", "would", "shall", "should", "can", "could", "may",
+        "might", "must", "has", "have", "had", "having", "to",
+        # question words
+        "why", "what", "when", "where", "who", "how", "whether", "if",
+    }
+)
+
+
+def _named_stop(text: str, names: tuple[str, ...]) -> bool:
+    """True when the assistant is named AND a stop phrase appears in the utterance.
+
+    The route for "Hey Jarvis stop" said over playing music: the bleed adds words
+    before and after, so the whole-utterance rule cannot apply, but the intent to
+    cancel is clear once the assistant is named. The stop phrase is matched as a
+    consecutive run of words anywhere in the utterance; when the word governing it
+    is a negation or an auxiliary ("Jarvis, don't stop", "why did Jarvis stop
+    working" -- scanning back over the name and courtesy words), that occurrence
+    is a description, not a command, and is skipped -- other occurrences still
+    count. Names are matched with the same fuzzy scorer as the rest of the gate."""
+    score, _, pos, _ = _name_match(text, names)
+    if score < NAME_THRESHOLD or pos < 0:
+        return False
+    words = re.findall(r"[a-z']+", text.lower())
+    names_lower = {n.lower() for n in names}
+    for phrase in _STOP_PHRASE_TUPLES:
+        n = len(phrase)
+        for i in range(len(words) - n + 1):
+            if tuple(words[i : i + n]) != phrase:
+                continue
+            j = i - 1
+            while j >= 0 and (words[j] in _STOP_COURTESY or words[j] in names_lower):
+                j -= 1  # the name and courtesy words ride along; the word before them rules
+            if j >= 0 and words[j] in _STOP_NON_COMMAND_BEFORE:
+                continue  # negated or described, not commanded: keep looking
             return True
     return False
 
