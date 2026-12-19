@@ -368,7 +368,12 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         self._names = parse_names(opts.get(CONF_NAMES) or "")
         first, others = (self._names[0], self._names[1:]) if self._names else ("", ())
         self._assistant = f"{first} (also called {', '.join(others)})" if others else first
-        self._gate = Gate(
+        # The classifier only exists once hass does (built in _setup_classifier,
+        # called from async_added_to_hass). Keep the gate's arguments so it can be
+        # rebuilt around the classifier there -- a gate built here and never
+        # re-handed the classifier would silently judge every utterance with the
+        # bare name rules.
+        self._gate_args = (
             self._names,
             self._assistant,
             float(opts[CONF_ADDRESS_THRESHOLD]),
@@ -376,6 +381,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             float(opts[CONF_FOLLOWUP_THRESHOLD]),
             float(opts[CONF_FOLLOWUP_SECONDS]),
         )
+        self._gate = Gate(*self._gate_args)
         self._classifier_kind = opts[CONF_CLASSIFIER]
         self._classifier_opts = (
             opts[CONF_CLASSIFIER_URL],
@@ -470,6 +476,9 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                 err,
             )
             self._classifier = None
+        # The gate predates the classifier; hand it the one just built (None when
+        # degraded) so its questions actually reach the classifier.
+        self._gate = Gate(*self._gate_args, classifier=self._classifier)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
