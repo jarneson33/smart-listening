@@ -150,6 +150,11 @@ ECHO_FILLERS = ("you", "today", "and", "so", "um", "uh", "mm", "hmm", "oh", "oka
 # heard the name this soon after the run started. A name heard later in a
 # conversation is someone talking, or a false wake.
 NAME_START_WINDOW = 1.5
+# A request whose name was restored from a wake word hint must carry at least this
+# many words besides the name. A lone word ("Service.") is the wake word itself
+# misheard by the transcriber -- music bleed, a TV -- not a request, and the
+# classifier scores such garble as a command with full confidence.
+HINT_REQUEST_MIN_WORDS = 2
 # A wake word hint this long before the run started belongs to an earlier run.
 HINT_BEFORE_RUN = 0.5
 

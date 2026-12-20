@@ -28,6 +28,15 @@ speech through:
 3. Classifier failures are logged, counted, and nagged about once under
    Settings > Repairs; speech keeps flowing on the text rules meanwhile.
 
+One deliberate choice runs the other way, because letting it through cuts
+people off: a name put back from a wake word hint alone must carry real
+content. Music bleed transcribes as a lone garbled word ("Service."), the
+wake word model "hears" the name in it, and the classifier scores the garble
+as a command with full confidence -- every such false accept opens a new run
+over whatever was playing. Below HINT_REQUEST_MIN_WORDS content words, a
+hinted name is not evidence; follow-ups and ask-backs are still judged on
+their own evidence.
+
 Transcription failures fall back to a second engine when one is configured (the
 audio is buffered per request for replay, up to STT_BUFFER_MAX_BYTES); when both
 engines fail, the pipeline sees the same failure the delegate would have produced
@@ -92,6 +101,7 @@ from .const import (
     ECHO_SIMILARITY,
     ECHO_WINDOW,
     HINT_BEFORE_RUN,
+    HINT_REQUEST_MIN_WORDS,
     LOG_FILE,
     NAME_ASK_THRESHOLD,
     NAME_ONLY_POSITION,
@@ -191,11 +201,13 @@ class Gate:
             return Verdict(True, "stop phrase", request=text, source="stop-rule")
         score, name, pos, rest = _name_match(text, names)
         hint = inp.wake_hint
+        restored = False
         if hint and score < NAME_THRESHOLD:
             # The start of the speech (the name) was clipped; the wake word model
             # heard it (same recovery as the agent).
             text = f"{hint}, {text}"
             score, name, pos, rest = _name_match(text, names)
+            restored = score >= NAME_THRESHOLD
         v = Verdict(
             request=text,
             name=name,
@@ -259,9 +271,17 @@ class Gate:
             return replace(v, answer=False, reason="name only")
         if named and rest.strip(" .,!?") in SHORT_COMMANDS:
             return replace(v, answer=True, reason="short command")
+        # A name the transcript never carried, put back from the wake word model's
+        # hint, is weak evidence: music bleed misheard as the name leaves a lone
+        # garbled word ("Service."), which the classifier then scores as a command
+        # with full confidence -- and every false accept cuts off whatever was
+        # playing or being said. Such a request must carry real content beyond the
+        # restored name; the follow-up and ask-back paths below still judge it on
+        # their own evidence.
+        thin_hint = restored and len(rest.split()) < HINT_REQUEST_MIN_WORDS
 
         if self._classifier is None:
-            if named and 0 <= pos < NAME_ONLY_POSITION:
+            if named and 0 <= pos < NAME_ONLY_POSITION and not thin_hint:
                 return replace(v, answer=True, reason="name at start")
             return replace(v, answer=False)
 
@@ -277,13 +297,13 @@ class Gate:
         if named and "error" in (v.address or {}):
             return replace(
                 v,
-                answer=0 <= pos < NAME_ONLY_POSITION,
-                reason="classifier failed, name position",
+                answer=0 <= pos < NAME_ONLY_POSITION and not thin_hint,
+                reason="thin request under wake hint" if thin_hint else "classifier failed, name position",
                 source="rule on error",
             )
-        if named and yes >= self._address_threshold:
+        if named and yes >= self._address_threshold and not thin_hint:
             return replace(v, answer=True, reason="name + classifier")
-        if hint and named and yes >= self._wake_word_threshold:
+        if hint and named and yes >= self._wake_word_threshold and not thin_hint:
             # The wake word model heard the name too: direct address is very likely.
             return replace(v, answer=True, reason="wake word + classifier")
         if fup >= self._followup_threshold:
@@ -293,7 +313,7 @@ class Gate:
             # restated but nameless: inside the window it opened, a confidently
             # addressed request is the answer to the ask-back.
             return replace(v, answer=True, reason="ask-back")
-        return replace(v, answer=False)
+        return replace(v, answer=False, reason="thin request under wake hint" if thin_hint else "")
 
 
 # Audio plumbing --------------------------------------------------------------------------
