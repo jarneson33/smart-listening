@@ -183,6 +183,46 @@ async def test_wake_word_restores_a_clipped_name():
 
 
 @pytest.mark.asyncio
+async def test_lone_garble_under_a_wake_hint_is_not_a_request():
+    # The failure mode seen in the decision log during music playback: bleed
+    # transcribes as a single garbled word, the wake word model "hears" the name
+    # in it, and the classifier scores the garble as a command with full
+    # confidence. Every false accept cut off whatever was playing.
+    v = await judge(
+        "Service.",
+        StubClassifier(address=0.89),
+        address_threshold=0.5,
+        inputs=dict(wake_hint="Nova"),
+    )
+    assert not v.answer and v.reason == "thin request under wake hint"
+
+
+@pytest.mark.asyncio
+async def test_a_garbled_but_substantive_request_still_gets_through():
+    # The same misheard name, but with a real request behind it: the guard must
+    # not swallow it.
+    v = await judge(
+        "Service, what are you doing?",
+        StubClassifier(address=0.89),
+        address_threshold=0.5,
+        inputs=dict(wake_hint="Nova"),
+    )
+    assert v.answer and v.reason == "name + classifier"
+
+
+@pytest.mark.asyncio
+async def test_thin_hint_does_not_block_a_confident_followup():
+    # The guard only withholds name-based acceptance; a follow-up is still
+    # answered on its own evidence.
+    v = await judge(
+        "Service.",
+        StubClassifier(followup=0.95),
+        inputs=dict(reply_text="Shall I play something?", reply_age=5.0, wake_hint="Nova"),
+    )
+    assert v.answer and v.reason == "follow-up"
+
+
+@pytest.mark.asyncio
 async def test_name_at_start_without_a_classifier():
     v = await judge("Nova what time is it")
     assert v.answer and v.reason == "name at start"
