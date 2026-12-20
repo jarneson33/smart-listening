@@ -510,6 +510,120 @@ def test_candidates_include_satellites_discovered_in_states(monkeypatch):
     assert (dev, sat) == ("dev2", living)
 
 
+def _state(value, when):
+    return SimpleNamespace(state=value, last_changed=when)
+
+
+def fake_run_entities(monkeypatch, run_for):
+    """Patch the entity lookup: device id -> its Smart Listening run sensor (or None)."""
+    monkeypatch.setattr(
+        slp, "_device_entity",
+        lambda hass, dev, suffix: run_for.get(dev) if suffix == slp.DEVICE_RUN else None,
+    )
+
+
+def test_a_streaming_satellite_owns_the_stream_over_a_fresher_other_device(monkeypatch):
+    # Regression: an always-listening satellite captured the user's request to the
+    # Echo Dot. Attribution stamped it with the Dot (whose entity transitioned more
+    # recently), the Dot has no run sensor, so the capture read as a button request
+    # and passed through ungated -- the Dot's requests were answered out loud twice.
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
+    dot = "assist_satellite.echo_dot"
+    now = dt_util.utcnow()
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1", dot: "dev-dot"}
+    proxy._run_started[dot] = now  # the Dot looks most recently active
+    proxy.hass.states.async_entity_ids = lambda d: [SAT, dot]
+    fake_run_entities(monkeypatch, {"dev-sat1": "binary_sensor.sat1_run"})
+    proxy.hass.states.get = (
+        lambda e: _state("on", now - dt.timedelta(seconds=5)) if e == "binary_sensor.sat1_run" else None
+    )
+    dev, sat = proxy._attribute()
+    assert (dev, sat) == ("dev-sat1", SAT)  # positive run-sensor evidence wins
+
+
+def test_without_a_running_sensor_attribution_still_follows_recency(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
+    dot = "assist_satellite.echo_dot"
+    now = dt_util.utcnow()
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1", dot: "dev-dot"}
+    proxy._run_started[SAT] = now - dt.timedelta(seconds=20)
+    proxy._run_started[dot] = now
+    proxy.hass.states.async_entity_ids = lambda d: [SAT, dot]
+    fake_run_entities(monkeypatch, {})  # no run sensors anywhere
+    proxy.hass.states.get = lambda e: None
+    dev, sat = proxy._attribute()
+    assert (dev, sat) == ("dev-dot", dot)  # unchanged fallback behaviour
+
+
+def test_a_stale_run_sensor_does_not_capture_attribution(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
+    dot = "assist_satellite.echo_dot"
+    now = dt_util.utcnow()
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1", dot: "dev-dot"}
+    proxy._run_started[dot] = now
+    proxy._run_started[SAT] = now - dt.timedelta(seconds=200)
+    proxy.hass.states.async_entity_ids = lambda d: [SAT, dot]
+    fake_run_entities(monkeypatch, {"dev-sat1": "binary_sensor.sat1_run"})
+    proxy.hass.states.get = (
+        lambda e: _state("on", now - dt.timedelta(seconds=130)) if e == "binary_sensor.sat1_run" else None
+    )
+    dev, sat = proxy._attribute()
+    assert (dev, sat) == ("dev-dot", dot)  # ON but ancient: past the staleness bound
+
+
+def test_the_newest_run_sensor_wins_when_two_satellites_stream(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
+    upstairs = "assist_satellite.upstairs"
+    now = dt_util.utcnow()
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1", upstairs: "dev-sat2"}
+    proxy.hass.states.async_entity_ids = lambda d: [SAT, upstairs]
+    fake_run_entities(
+        monkeypatch, {"dev-sat1": "binary_sensor.sat1_run", "dev-sat2": "binary_sensor.sat2_run"}
+    )
+    proxy.hass.states.get = lambda e: {
+        "binary_sensor.sat1_run": _state("on", now - dt.timedelta(seconds=10)),
+        "binary_sensor.sat2_run": _state("on", now - dt.timedelta(seconds=2)),
+    }.get(e)
+    dev, sat = proxy._attribute()
+    assert (dev, sat) == ("dev-sat2", upstairs)
+
+
+@pytest.mark.asyncio
+async def test_an_always_listening_capture_is_gated_not_passed_through(monkeypatch):
+    # End to end: Sat1 hears the room while the Dot is being addressed. Its own run
+    # is attributed to Sat1 (run sensor ON), the gate judges the nameless command,
+    # and it is withheld -- previously the capture rode the Dot's missing run sensor
+    # through ungated and was answered out loud.
+    proxy, records = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine("seven lights are flickering upstairs")},
+        classifier=StubClassifier(address=0.0),
+    )
+    dot = "assist_satellite.echo_dot"
+    now = dt_util.utcnow()
+    proxy.__dict__.pop("_is_speech_run")  # use the real rule, not the fixture stub
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1", dot: "dev-dot"}
+    proxy._run_started[dot] = now
+    proxy.hass.states.async_entity_ids = lambda d: [SAT, dot]
+    fake_run_entities(monkeypatch, {"dev-sat1": "binary_sensor.sat1_run"})
+    proxy.hass.states.get = (
+        lambda e: _state("on", now - dt.timedelta(seconds=5)) if e == "binary_sensor.sat1_run" else None
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.result == SpeechResultState.SUCCESS and result.text == ""
+    assert records and records[0][0][0].answer is False
+
+
 def test_every_platform_module_is_importable_under_its_own_name():
     # Regression guard: HA forwards each PLATFORMS entry to
     # custom_components.smart_listening.<platform name>. A module living under
