@@ -655,7 +655,21 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         return agents.get(self._entry_id)
 
     def _attribute(self) -> tuple[str | None, str]:
-        """The most recently active satellite, and its device."""
+        """Whose request this stream is, and its device.
+
+        A device whose run sensor is ON is streaming voice itself: that is positive
+        evidence and wins over any recency guess. Otherwise an always-listening
+        satellite's own capture can be stamped with another satellite's device just
+        because that one transitioned more recently -- and if the stamped device has
+        no run sensor, the capture reads as a button or wake-word request and passes
+        through ungated. With no device actively streaming, attribution falls back to
+        the most recently active satellite.
+        """
+        streaming = self._streaming_satellites()
+        if streaming:
+            best = max(streaming)[1]
+            dev = self._satellite_devices.get(best) or _device_of(self.hass, best)
+            return dev, best
         now = dt_util.utcnow()
         best, best_key = "", None
         for sat in self._candidate_satellites():
@@ -670,6 +684,31 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             return None, ""
         dev = self._satellite_devices.get(best) or _device_of(self.hass, best)
         return dev, best
+
+    def _streaming_satellites(self) -> tuple[tuple[Any, str], ...]:
+        """Satellites whose run sensor is ON right now, newest first.
+
+        The run sensor means "this device decided to send speech it just heard", so
+        an ON sensor identifies the stream's owner without guessing. A sensor stuck
+        ON past the staleness bound is ignored, letting the recency fallback take
+        over; a broken entity registry degrades the same way rather than blocking
+        speech.
+        """
+        now = dt_util.utcnow()
+        found: list[tuple[Any, str]] = []
+        for sat in self._candidate_satellites():
+            dev = self._satellite_devices.get(sat) or _device_of(self.hass, sat)
+            try:
+                run = _device_entity(self.hass, dev, DEVICE_RUN)
+                state = self.hass.states.get(run) if run else None
+            except Exception:  # no registry (or a broken one) behind this hass
+                continue
+            if state is None or state.state != STATE_ON:
+                continue
+            if (now - state.last_changed).total_seconds() > RUN_MAX_AGE * 4:
+                continue  # stale: ended long ago, or firmware never turned it off
+            found.append((state.last_changed, sat))
+        return tuple(found)
 
     def _candidate_satellites(self) -> tuple[str, ...]:
         """Every assist satellite: one seen listening/responding recently, or known to HA now.
