@@ -86,3 +86,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """A deleted agent leaves no repair issues behind."""
     for kind in ("agent", "classifier"):
         ir.async_delete_issue(hass, DOMAIN, f"{kind}_unavailable_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, f"gate_setup_failed_{entry.entry_id}")

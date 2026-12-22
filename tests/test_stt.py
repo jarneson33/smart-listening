@@ -135,6 +135,12 @@ async def test_name_only_is_rejected():
 
 
 @pytest.mark.asyncio
+async def test_possessive_side_talk_is_not_addressed_to_the_assistant():
+    v = await judge("Nova's favorite song")
+    assert not v.answer
+
+
+@pytest.mark.asyncio
 async def test_short_command_with_name_is_accepted():
     v = await judge("Nova thanks")
     assert v.answer and v.reason == "short command"
@@ -149,6 +155,18 @@ async def test_echo_of_the_reply_is_rejected():
         inputs=dict(reply_text="It's five twenty-eight in the afternoon.", reply_age=3.0),
     )
     assert not v.answer and v.reason == "echo of last reply"
+
+
+@pytest.mark.asyncio
+async def test_an_extended_reply_is_not_rejected_as_an_echo():
+    # The copied reply is removed first; the person's new request must still be judged.
+    v = await judge(
+        "The lights are off. Turn them off.",
+        StubClassifier(followup=0.95),
+        inputs=dict(reply_text="The lights are off.", reply_age=3.0),
+    )
+    assert v.answer and v.reason == "follow-up"
+    assert v.request == "Turn them off."
 
 
 @pytest.mark.asyncio
@@ -246,12 +264,38 @@ async def test_ask_back_is_answered_by_a_nameless_restated_request():
     assert v.answer and v.reason == "ask-back"
 
 
+# Audio buffering ---------------------------------------------------------------------------
+
+
+def test_buffer_marks_a_crossing_chunk_truncated_at_the_limit():
+    buffer = slp._Buffer(limit=4)
+    buffer.add(b"12345")
+    assert buffer._size == 4
+    assert buffer.chunks == [b"1234"]
+    assert buffer.truncated is True
+
+
+def test_empty_chunk_does_not_mark_a_full_buffer_truncated():
+    buffer = slp._Buffer(limit=4)
+    buffer.add(b"1234")
+    buffer.add(b"")
+    assert buffer._size == 4
+    assert buffer.truncated is False
+
+
 # The proxy entity ------------------------------------------------------------------------
 
 
 class FakeEngine(SpeechToTextEntity):
-    def __init__(self, text="transcribed speech", fail=False):
-        self.text, self.fail = text, fail
+    def __init__(
+        self,
+        text="transcribed speech",
+        fail=False,
+        result_state=SpeechResultState.SUCCESS,
+        consume=True,
+    ):
+        self.text, self.fail, self.result_state = text, fail, result_state
+        self.consume = consume
         self.seen: list[bytes] = []
 
     @property
@@ -279,11 +323,13 @@ class FakeEngine(SpeechToTextEntity):
         return []
 
     async def internal_async_process_audio_stream(self, metadata, stream):
+        if not self.consume:
+            raise RuntimeError("engine down")
         async for chunk in stream:
             self.seen.append(chunk)
         if self.fail:
             raise RuntimeError("engine down")
-        return SpeechResult(text=self.text, result=SpeechResultState.SUCCESS)
+        return SpeechResult(text=self.text, result=self.result_state)
 
 
 async def audio(*chunks):
@@ -363,6 +409,143 @@ async def test_fallback_replays_the_buffered_audio(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_primary_error_result_replays_to_the_fallback(monkeypatch):
+    primary = FakeEngine("Nova wrong engine", result_state=SpeechResultState.ERROR)
+    fallback = FakeEngine("Nova recovered transcript")
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": primary, "stt.backup": fallback},
+        fallback="stt.backup",
+        classifier=StubClassifier(address=0.99),
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert fallback.seen == [b"abc"]
+    assert result.result == SpeechResultState.SUCCESS
+    assert result.text == "recovered transcript"
+
+
+@pytest.mark.asyncio
+async def test_primary_failure_before_consuming_replays_unread_audio(monkeypatch):
+    fallback = FakeEngine("Nova recovered transcript")
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {
+            "stt.whisper": FakeEngine(fail=True, consume=False),
+            "stt.backup": fallback,
+        },
+        fallback="stt.backup",
+        classifier=StubClassifier(address=0.99),
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert fallback.seen == [b"abc"]
+    assert result.result == SpeechResultState.SUCCESS
+    assert result.text == "recovered transcript"
+
+
+@pytest.mark.asyncio
+async def test_primary_error_result_is_not_treated_as_success(monkeypatch):
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine("Nova not a command", result_state=SpeechResultState.ERROR)},
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.result == SpeechResultState.ERROR
+    assert result.text == ""
+
+
+@pytest.mark.asyncio
+async def test_fallback_error_result_is_not_treated_as_success(monkeypatch):
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {
+            "stt.whisper": FakeEngine(fail=True),
+            "stt.backup": FakeEngine("Nova not a command", result_state=SpeechResultState.ERROR),
+        },
+        fallback="stt.backup",
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.result == SpeechResultState.ERROR
+    assert result.text == ""
+
+
+@pytest.mark.asyncio
+async def test_truncated_audio_is_not_replayed_to_the_fallback(monkeypatch):
+    real_buffer = slp._Buffer
+    monkeypatch.setattr(slp, "_Buffer", lambda: real_buffer(limit=4))
+    fallback = FakeEngine("Nova recovered transcript")
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine(fail=True), "stt.backup": fallback},
+        fallback="stt.backup",
+        classifier=StubClassifier(address=0.99),
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"12345"))
+    assert result.result == SpeechResultState.ERROR
+    assert fallback.seen == []
+
+
+@pytest.mark.asyncio
+async def test_audio_source_error_during_fallback_buffering_is_an_error(monkeypatch):
+    fallback = FakeEngine("Nova recovered transcript")
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine(fail=True, consume=False), "stt.backup": fallback},
+        fallback="stt.backup",
+    )
+
+    async def broken_stream():
+        yield b"abc"
+        raise RuntimeError("stream broke")
+
+    result = await proxy.async_process_audio_stream(None, broken_stream())
+    assert result.result == SpeechResultState.ERROR
+    assert result.text == ""
+    assert fallback.seen == []
+
+
+@pytest.mark.asyncio
+async def test_stalled_audio_source_during_fallback_buffering_is_bounded(monkeypatch):
+    monkeypatch.setattr(slp, "STT_SPEECH_TIMEOUT", 0.01)
+    fallback = FakeEngine("Nova recovered transcript")
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine(fail=True, consume=False), "stt.backup": fallback},
+        fallback="stt.backup",
+    )
+
+    async def stalled_stream():
+        yield b"abc"
+        await asyncio.Event().wait()
+
+    result = await asyncio.wait_for(proxy.async_process_audio_stream(None, stalled_stream()), 0.2)
+    assert result.result == SpeechResultState.ERROR
+    assert fallback.seen == []
+
+
+@pytest.mark.asyncio
+async def test_fallback_buffering_stops_when_the_buffer_becomes_truncated(monkeypatch):
+    real_buffer = slp._Buffer
+    monkeypatch.setattr(slp, "_Buffer", lambda: real_buffer(limit=4))
+    fallback = FakeEngine("Nova recovered transcript")
+    proxy, _ = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine(fail=True, consume=False), "stt.backup": fallback},
+        fallback="stt.backup",
+    )
+    chunks = []
+
+    async def stream():
+        for chunk in (b"12345", b"extra"):
+            chunks.append(chunk)
+            yield chunk
+
+    result = await proxy.async_process_audio_stream(None, stream())
+    assert result.result == SpeechResultState.ERROR
+    assert chunks == [b"12345"]
+    assert fallback.seen == []
+
+
+@pytest.mark.asyncio
 async def test_two_failures_surface_as_an_error(monkeypatch):
     proxy, records = make_proxy(
         monkeypatch,
@@ -391,6 +574,71 @@ async def test_button_requests_pass_through_ungated(monkeypatch):
     proxy._is_speech_run = lambda dev, sat: False
     result = await proxy.async_process_audio_stream(None, audio(b"abc"))
     assert result.text == "anything at all"
+
+
+@pytest.mark.asyncio
+async def test_a_recent_invitation_does_not_gate_a_button_run(monkeypatch):
+    proxy, records = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine("anything at all")},
+        classifier=StubClassifier(address=0.0),
+    )
+    proxy._is_speech_run = lambda dev, sat: False
+    proxy.hass.data = {
+        DOMAIN: {
+            "agents_by_entry": {
+                "e1": SimpleNamespace(
+                    stt_context=lambda dev: {
+                        "reply_text": "Want me to turn it off?",
+                        "reply_age": 10.0,
+                        "invited_age": 5.0,
+                        "run_after_reply": True,
+                        "run_started": True,
+                    }
+                )
+            }
+        }
+    }
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.text == "anything at all"
+    assert records and records[0][1]["reason"] == "not a speech run"
+
+
+@pytest.mark.asyncio
+async def test_an_invited_open_microphone_run_is_gated(monkeypatch):
+    proxy, records = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine("the bedroom lights")},
+        classifier=StubClassifier(address=0.0, followup=0.0),
+    )
+    proxy._is_speech_run = lambda dev, sat: True  # an open-microphone run, not a button
+    proxy.hass.data = {
+        DOMAIN: {
+            "agents_by_entry": {
+                "e1": SimpleNamespace(
+                    stt_context=lambda dev: {
+                        "reply_text": "Want me to turn it off?",
+                        "reply_age": 10.0,
+                        "invited_age": 5.0,
+                        "run_after_reply": True,
+                        "run_started": True,
+                    }
+                )
+            }
+        }
+    }
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.text == ""
+    assert records and records[0][0][0].answer is False
+
+
+def test_reply_timing_alone_does_not_invent_an_invitation(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
+    proxy._run_after_reply[SAT] = True
+    proxy._reply_ended[SAT] = dt_util.utcnow() - dt.timedelta(seconds=5)
+    inputs = proxy._gather("anything", "dev", SAT)
+    assert inputs.reply_age == 5.0
+    assert inputs.invited is False
 
 
 @pytest.mark.asyncio
@@ -497,6 +745,31 @@ async def test_setup_skips_unless_the_entry_asks_for_a_gate(monkeypatch):
     await slp.async_setup_entry(None, entry, collect)
     assert len(added) == 1  # no engine: refused, nothing added
 
+@pytest.mark.asyncio
+async def test_saved_removed_classifier_uses_name_only_rules(monkeypatch):
+    # Removed saved backends have always degraded to the text rules; make that
+    # contract explicit instead of accidentally turning it into a different gate mode.
+    monkeypatch.setattr(slp, "ir", SimpleNamespace(async_delete_issue=lambda *a, **k: None))
+    entry = SimpleNamespace(
+        entry_id="e1",
+        title="Nova",
+        data={CONF_CLASSIFIER: "openai", CONF_NAMES: "Nova"},
+        options={CONF_STT_DELEGATE: "stt.whisper"},
+    )
+    added = []
+    await slp.async_setup_entry(None, entry, added.extend)
+    assert len(added) == 1
+    proxy = added[0]
+    proxy.hass = None
+    proxy._setup_classifier()
+    assert proxy._gate._classifier is None
+
+    named = await proxy._gate.judge(GateInputs(text="Nova what time is it"))
+    nameless = await proxy._gate.judge(GateInputs(text="the cat is sitting on the mat"))
+    assert named.answer and named.reason == "name at start"
+    assert not nameless.answer
+
+
 def test_candidates_include_satellites_discovered_in_states(monkeypatch):
     # A satellite never seen in a state event can still be attributed when HA knows it.
     proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("what time is it")})
@@ -577,6 +850,23 @@ def test_a_stale_run_sensor_does_not_capture_attribution(monkeypatch):
     assert (dev, sat) == ("dev-dot", dot)  # ON but ancient: past the staleness bound
 
 
+def test_a_newer_run_start_beats_another_satellites_late_reply_end(monkeypatch):
+    proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
+    dot = "assist_satellite.echo_dot"
+    now = dt_util.utcnow()
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1", dot: "dev-dot"}
+    proxy._run_started[SAT] = now - dt.timedelta(seconds=10)
+    proxy._run_started[dot] = now - dt.timedelta(seconds=100)
+    proxy._reply_ended[dot] = now - dt.timedelta(seconds=5)
+    proxy.hass.states.async_entity_ids = lambda d: [SAT, dot]
+    fake_run_entities(monkeypatch, {})
+    proxy.hass.states.get = lambda e: None
+    dev, sat = proxy._attribute()
+    assert (dev, sat) == ("dev-sat1", SAT)
+
+
 def test_the_newest_run_sensor_wins_when_two_satellites_stream(monkeypatch):
     proxy, _ = make_proxy(monkeypatch, {"stt.whisper": FakeEngine("anything")})
     upstairs = "assist_satellite.upstairs"
@@ -618,6 +908,31 @@ async def test_an_always_listening_capture_is_gated_not_passed_through(monkeypat
     fake_run_entities(monkeypatch, {"dev-sat1": "binary_sensor.sat1_run"})
     proxy.hass.states.get = (
         lambda e: _state("on", now - dt.timedelta(seconds=5)) if e == "binary_sensor.sat1_run" else None
+    )
+    result = await proxy.async_process_audio_stream(None, audio(b"abc"))
+    assert result.result == SpeechResultState.SUCCESS and result.text == ""
+    assert records and records[0][0][0].answer is False
+
+
+@pytest.mark.asyncio
+async def test_a_run_sensor_within_the_streaming_bound_is_still_gated(monkeypatch):
+    proxy, records = make_proxy(
+        monkeypatch,
+        {"stt.whisper": FakeEngine("anything")},
+        classifier=StubClassifier(address=0.0),
+    )
+    now = dt_util.utcnow()
+    proxy.__dict__.pop("_is_speech_run")  # use the real rule, not the fixture stub
+    proxy._run_started.clear()
+    proxy._reply_ended.clear()
+    proxy._satellite_devices = {SAT: "dev-sat1"}
+    proxy._run_started[SAT] = now - dt.timedelta(seconds=60)
+    proxy.hass.states.async_entity_ids = lambda d: [SAT]
+    fake_run_entities(monkeypatch, {"dev-sat1": "binary_sensor.sat1_run"})
+    proxy.hass.states.get = (
+        lambda e: _state("on", now - dt.timedelta(seconds=60))
+        if e == "binary_sensor.sat1_run"
+        else None
     )
     result = await proxy.async_process_audio_stream(None, audio(b"abc"))
     assert result.result == SpeechResultState.SUCCESS and result.text == ""
@@ -673,7 +988,7 @@ async def test_setup_entry_survives_a_broken_gate_and_raises_an_issue(monkeypatc
     assert len(issues) == 1
     iid, kw = issues[0]
     assert iid == "gate_setup_failed_e1"
-    assert kw["translation_key"] == "stt_ga...iled"
+    assert kw["translation_key"] == "stt_gate_setup_failed"
     assert "not-a-number" in kw["translation_placeholders"]["error"]
 
 

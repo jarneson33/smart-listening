@@ -36,13 +36,18 @@ def parse_names(value: Any) -> tuple[str, ...]:
 
 def _name_match(text: str, names: tuple[str, ...]) -> tuple[float, str | None, int, str]:
     """Best fuzzy match of an assistant name: score, name, word position, words after it."""
-    words = re.findall(r"[a-z]+", text.lower())
+    words = re.findall(r"[a-z0-9]+(?:['’]s)?", text.lower())
     best, best_name, pos, rest = 0.0, None, -1, ""
     for name in names:
         target = re.sub(r"[^a-z]", "", name.lower())
         for i in range(len(words)):
             for k in (1, 2):
                 if i + k <= len(words):
+                    # "Nova's favorite song" is side talk about Nova, not an
+                    # address to Nova. Keep the possessive in the token so it
+                    # cannot fuzzy-match the bare assistant name.
+                    if any(w.endswith(("'s", "’s")) for w in words[i : i + k]):
+                        continue
                     r = difflib.SequenceMatcher(None, "".join(words[i : i + k]), target).ratio()
                     if r > best:
                         best, best_name, pos = r, name, i
@@ -204,14 +209,17 @@ _LEADING_FILLER_WORDS = {"hey", "hello", "hi", "ok", "okay", "oh", "um", "uh"}
 def _strip_name(text: str, names: tuple[str, ...]) -> str:
     """The request without the assistant's name: "Lorelai, set a timer for 10 seconds"
     -> "set a timer for 10 seconds". Same fuzzy match as _name_match; digits are kept."""
-    words = list(re.finditer(r"[A-Za-z]+", text))
+    words = list(re.finditer(r"[A-Za-z]+(?:['’]s)?", text))
     best, span = 0.0, None
     for name in names:
         target = re.sub(r"[^a-z]", "", name.lower())
         for i in range(len(words)):
             for k in (1, 2):
                 if i + k <= len(words):
-                    joined = "".join(w.group(0).lower() for w in words[i : i + k])
+                    candidate = words[i : i + k]
+                    if any(w.group(0).lower().endswith(("'s", "’s")) for w in candidate):
+                        continue
+                    joined = "".join(w.group(0).lower() for w in candidate)
                     ratio = difflib.SequenceMatcher(None, joined, target).ratio()
                     if ratio > best:
                         best, span = ratio, (words[i].start(), words[i + k - 1].end())
@@ -236,7 +244,7 @@ def strip_addressed_name(text: str, names: tuple[str, ...]) -> str:
     if score < NAME_THRESHOLD or pos < 0 or pos > 1:
         return text
     if pos == 1:
-        first = re.findall(r"[a-z]+", text.lower())
+        first = re.findall(r"[a-z0-9]+", text.lower())
         if not first or first[0] not in _LEADING_FILLER_WORDS:
             return text
     if not rest.strip(" .,!?"):

@@ -71,43 +71,12 @@ def test_agent_named_like_mcp_assist():
 # Classifier wire formats ----------------------------------------------------------
 
 
-class _Resp:
-    def __init__(self, content):
-        self._content = content
+def test_openai_compatible_classifier_is_removed():
+    from custom_components.smart_listening.const import CLASSIFIERS
 
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return {"choices": [{"message": {"content": self._content}}]}
-
-
-class _Client:
-    def __init__(self, content):
-        self.content, self.sent = content, []
-
-    async def post(self, url, **kw):
-        self.sent.append((url, kw))
-        return _Resp(self.content)
-
-
-@pytest.mark.asyncio
-async def test_openai_classifier_parses_choice(monkeypatch):
-    client = _Client('<think>hmm</think> {"choice": "yes", "confidence": 0.9}')
-    monkeypatch.setattr(cl, "get_async_client", lambda hass: client)
-    c = cl.OpenAIClassifier(None, "http://llm:11434/v1", "qwen", "k")
-    r = await c.ask('Transcript: "Nova, what time is it?"', cl.address_questions("Nova"))
-    assert r["answers"][cl.ADDRESS] == {"yes": 0.9, "no": 0.1}
-    url, kw = client.sent[0]
-    assert url == "http://llm:11434/v1/chat/completions"
-    assert kw["headers"]["Authorization"].split()[0] == base64.b64decode("QmVhcmVyIA==").decode().strip()
-
-
-@pytest.mark.asyncio
-async def test_openai_classifier_bad_reply_is_an_error(monkeypatch):
-    monkeypatch.setattr(cl, "get_async_client", lambda hass: _Client("I think so!"))
-    r = await cl.OpenAIClassifier(None, "http://llm/v1", "m").ask("x", cl.address_questions("Nova"))
-    assert "error" in r
+    assert "openai" not in CLASSIFIERS
+    assert not hasattr(cl, "OpenAIClassifier")
+    assert cl.make_classifier(None, "openai", "http://llm/v1", "model", "") is None
 
 
 class _SOResp:
@@ -142,6 +111,40 @@ async def test_clef_payload_is_as_measured(monkeypatch):
     assert body["model"] == "clef" and body["images"] == [] and "Authorization" not in kw["headers"]
     assert list(body["questions"]) == [cl.KIND, cl.ADDRESS]
     assert "question" in body["questions"][cl.ADDRESS] and "instructions" not in body["questions"][cl.ADDRESS]
+
+
+class _StaticSOClient:
+    def __init__(self, answers):
+        self.answers = answers
+
+    async def post(self, url, **kw):
+        return _SOResp(self.answers)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {},
+        {cl.ADDRESS: {"type": "choice"}},
+        {cl.ADDRESS: {"type": "choice", "probabilities": {"yes": "high", "no": 0.1}}},
+        {cl.ADDRESS: {"type": "choice", "probabilities": {"yes": 1.4, "no": -0.4}}},
+    ],
+)
+async def test_classifier_rejects_missing_or_invalid_confidence(monkeypatch, answers):
+    monkeypatch.setattr(cl, "get_async_client", lambda hass: _StaticSOClient(answers))
+    rec = await cl.ClefClassifier(None, "http://clef:8080/v1/systemone").address("Nova, what time is it?", "Nova")
+    assert "error" in rec
+
+
+@pytest.mark.asyncio
+async def test_clef_health_uses_request_authentication(monkeypatch):
+    client = _HealthClient()
+    monkeypatch.setattr(cl, "get_async_client", lambda hass: client)
+    c = cl.ClefClassifier(None, "http://clef:8080/v1/systemone", api_key=UNIT_KEY)
+    await c.check()
+    assert client.sent[0][1]["headers"] == c._headers()
+    assert client.sent[0][1]["headers"]
 
 
 class _JevClient(_SOClient):
@@ -302,6 +305,35 @@ def test_switching_classifier_resets_endpoint_and_threshold():
     back = {"classifier": "clef", "classifier_url": "http://clef:8080/v1/systemone", "address_threshold": 0.7}
     _switch_classifier({**back, "classifier": "jev"}, back)
     assert back["address_threshold"] == 0.5 and back["classifier_url"] == ""
+
+
+def test_switching_classifier_clears_all_stored_connection_fields():
+    from custom_components.smart_listening.config_flow import _switch_classifier
+
+    current = {
+        "classifier": "clef",
+        "classifier_url": "http://clef:8080/v1/systemone",
+        "classifier_model": "clef",
+        "classifier_api_key": "old-key",
+        "cloudflare_account_id": "old-account",
+        "classifier_entity": "ai_task.old",
+        "address_threshold": 0.8,
+    }
+    candidate = {**current, "classifier": "jev"}
+    _switch_classifier(current, candidate)
+    for key in (
+        "classifier_url",
+        "classifier_model",
+        "classifier_api_key",
+        "cloudflare_account_id",
+        "classifier_entity",
+    ):
+        assert candidate[key] == ""
+
+    # A value entered for the new backend on this screen is not an old credential.
+    candidate = {**current, "classifier": "jev", "classifier_api_key": "new-key"}
+    _switch_classifier(current, candidate)
+    assert candidate["classifier_api_key"] == "new-key"
 
 
 @pytest.mark.asyncio
@@ -516,3 +548,22 @@ async def test_failure_straight_after_startup_raises_issue(monkeypatch):
     h = Harness(monkeypatch, {"conversation.main": "missing"}, backup="")
     await h.ask()
     assert "agent_unavailable_e1" in h.issues
+
+
+@pytest.mark.asyncio
+async def test_removing_entry_deletes_the_gate_setup_issue(monkeypatch):
+    import custom_components.smart_listening as integration
+
+    deleted = []
+    monkeypatch.setattr(
+        integration.ir,
+        "async_delete_issue",
+        lambda hass, domain, issue_id: deleted.append(issue_id),
+    )
+    entry = SimpleNamespace(entry_id="e1")
+    await integration.async_remove_entry(SimpleNamespace(), entry)
+    assert deleted == [
+        "agent_unavailable_e1",
+        "classifier_unavailable_e1",
+        "gate_setup_failed_e1",
+    ]

@@ -235,17 +235,16 @@ class Gate:
                 prev_text
                 and inp.reply_age is not None
                 and inp.reply_age <= ECHO_WINDOW
-                and prev_text
             ):
-                if not addressed and difflib.SequenceMatcher(
+                rest_text, removed = _remove_echo(text, prev_text)
+                # If copied reply words were found, judge the remaining request
+                # below instead of rejecting an extended reply as a pure echo.
+                # With no removable copy, retain the similarity fast path for
+                # short replies that _remove_echo does not handle.
+                if not addressed and not removed and difflib.SequenceMatcher(
                     None, text.lower(), prev_text.lower()
                 ).ratio() >= ECHO_SIMILARITY:
                     return replace(v, answer=False, reason="echo of last reply")
-                # Part of the reply heard back, with the person talking over it:
-                # judge only what is left. Without a reply's text (no agent to peek
-                # at) there is nothing to strip -- timing alone already kept the
-                # obvious echoes out above.
-                rest_text, removed = _remove_echo(text, prev_text)
                 if removed and addressed:
                     # The name opens it: the person may be repeating the reply's
                     # words. Only a long copy with nothing but the name left is the
@@ -329,8 +328,16 @@ class _Buffer:
         self.truncated = False
 
     def add(self, chunk: bytes) -> None:
+        if not chunk:
+            return
         if self._size >= self._limit:
             self.truncated = True  # stop growing; a failure from here cannot be replayed
+            return
+        remaining = self._limit - self._size
+        if len(chunk) > remaining:
+            self.chunks.append(chunk[:remaining])
+            self._size += remaining
+            self.truncated = True
             return
         self.chunks.append(chunk)
         self._size += len(chunk)
@@ -575,7 +582,10 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         buffer = _Buffer()
         try:
             result = await self._run(primary, metadata, _tee(stream, buffer))
-            return (result.text or "").strip(), self._delegate_id, None
+            if result.result == SpeechResultState.SUCCESS:
+                return (result.text or "").strip(), self._delegate_id, None
+            primary_error = f"{self._delegate_id} returned {result.result}"
+            _LOGGER.warning("Smart Listening STT gate: %s", primary_error)
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning(
                 "Smart Listening STT gate: %s failed on speech (%r)", self._delegate_id, err
@@ -587,11 +597,33 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
         fallback = async_get_speech_to_text_engine(self.hass, fallback_id)
         if fallback is None:
             return "", fallback_id, f"{self._delegate_id} failed; {fallback_id} unavailable"
+        if not buffer.truncated:
+            try:
+                async with asyncio.timeout(STT_SPEECH_TIMEOUT):
+                    async for chunk in stream:
+                        buffer.add(chunk)
+                        if buffer.truncated:
+                            break
+            except Exception as err:  # a broken or stalled source must not escape the STT result API
+                _LOGGER.warning(
+                    "Smart Listening STT gate: could not buffer audio for %s (%r)",
+                    fallback_id,
+                    err,
+                )
+                return "", self._delegate_id, repr(err)[:200]
         if buffer.truncated:
-            _LOGGER.warning("Smart Listening STT gate: request too long to replay to %s", fallback_id)
+            _LOGGER.warning(
+                "Smart Listening STT gate: cannot replay truncated audio to %s", fallback_id
+            )
+            return "", self._delegate_id, primary_error
         try:
             result = await self._run(fallback, metadata, _replay(buffer))
-            return (result.text or "").strip(), fallback_id, None
+            if result.result == SpeechResultState.SUCCESS:
+                return (result.text or "").strip(), fallback_id, None
+            _LOGGER.error(
+                "Smart Listening STT gate: fallback %s returned %s", fallback_id, result.result
+            )
+            return "", fallback_id, f"{fallback_id} returned {result.result}"
         except Exception as err2:  # noqa: BLE001
             _LOGGER.error("Smart Listening STT gate: fallback %s failed too (%r)", fallback_id, err2)
             return "", fallback_id, repr(err2)[:200]
@@ -615,16 +647,17 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
 
         try:
             device_id, satellite = self._attribute()
+            inputs = self._gather(text, device_id, satellite)
             if device_id and not self._is_speech_run(device_id, satellite):
                 # A button or wake-word request: the person said they want the
                 # assistant's attention, so nothing is withheld (same pass-through as
-                # the agent's).
+                # the agent's). An explicitly invited open-microphone run is still
+                # speech and must go through the gate.
                 self._record(
                     None, text, engine_used, ms, device_id=device_id, satellite=satellite,
                     reason="not a speech run",
                 )
                 return SpeechResult(text=text, result=SpeechResultState.SUCCESS)
-            inputs = self._gather(text, device_id, satellite)
             verdict = await self._gate.judge(inputs)
         except Exception as err:  # noqa: BLE001
             # A bug in the gate itself must never block speech that was transcribed
@@ -745,7 +778,8 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
                 ),
             )
         # No agent (or none that knows this device): fall back to the proxy's own
-        # listeners -- timing without reply text.
+        # listeners for reply timing. Timing alone is not evidence that the agent
+        # invited another turn, so only an explicit agent invitation sets invited.
         ended = self._reply_ended.get(satellite)
         reply_age = round((dt_util.utcnow() - ended).total_seconds(), 1) if ended else None
         return GateInputs(
@@ -754,11 +788,7 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             late_hint=late,
             reply_text="",
             reply_age=reply_age,
-            invited=bool(
-                self._run_after_reply.get(satellite)
-                and reply_age is not None
-                and reply_age <= OPEN_MIC_WINDOW
-            ),
+            invited=False,
         )
 
     def _is_speech_run(self, device_id: str | None, satellite: str) -> bool:
@@ -779,7 +809,10 @@ class SmartListeningSTTProxy(SpeechToTextEntity):
             return switch_on and started is not None and state.last_changed > started
         if switch_on:
             return True
-        return (dt_util.utcnow() - state.last_changed).total_seconds() < RUN_MAX_AGE
+        # Use the same staleness bound as _streaming_satellites: a run sensor
+        # that still looks active to attribution must not fall through as an
+        # ungated button request merely because it is 30--120 seconds old.
+        return (dt_util.utcnow() - state.last_changed).total_seconds() < RUN_MAX_AGE * 4
 
     def _wake_hint(self, device_id: str | None, satellite: str) -> str | None:
         """Assistant name the device's wake word model heard during this run."""
@@ -943,7 +976,7 @@ async def async_setup_entry(
             issue,
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
-            translation_key="stt_ga...iled",
+            translation_key="stt_gate_setup_failed",
             translation_placeholders={"assistant": entry.title, "error": repr(err)[:200]},
         )
         return
