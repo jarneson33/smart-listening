@@ -29,7 +29,6 @@ from .const import (
     CLASSIFIER_DEFAULTS,
     CLASSIFIER_JEV,
     CLASSIFIER_NAME_ONLY,
-    CLASSIFIER_OPENAI,
     CLASSIFIERS,
     CLEF_CLOUD_MODEL,
     CLEF_CLOUD_MODELS,
@@ -126,12 +125,12 @@ def _classifier_fields(
     """The endpoint settings one classifier backend needs, as (schema fields, suggestions).
 
     Only the selected backend's fields are ever shown: a direct HTTP backend (Clef --
-    local or, with a Cloudflare account ID, on Workers AI -- Jev and OpenAI-compatible)
-    is given its fields here, while the decision-model backend only picks the registered
-    ai_task entity -- that entity's integration owns the server, model and key, so there
-    is nothing else to configure. ``prefilled`` seeds the suggestions with an entry's
-    stored values (options flow); the setup flow passes nothing and gets each backend's
-    defaults instead."""
+    local or, with a Cloudflare account ID, on Workers AI -- or Jev) is given its fields
+    here, while the decision-model backend only picks the registered ai_task entity --
+    that entity's integration owns the server, model and key, so there is nothing else
+    to configure. ``prefilled`` seeds the suggestions with an entry's stored values
+    (options flow); the setup flow passes nothing and gets each backend's defaults
+    instead."""
     prefilled = prefilled or {}
     if kind == CLASSIFIER_AI_TASK:
         return (
@@ -175,19 +174,7 @@ def _classifier_fields(
                 CONF_CLASSIFIER_API_KEY: prefilled.get(CONF_CLASSIFIER_API_KEY, ""),
             },
         )
-    # OpenAI-compatible endpoint: model required, key only when the server wants one.
-    return (
-        {
-            vol.Required(CONF_CLASSIFIER_URL): _URL,
-            vol.Required(CONF_CLASSIFIER_MODEL): _TEXT,
-            vol.Optional(CONF_CLASSIFIER_API_KEY): _PASSWORD,
-        },
-        {
-            CONF_CLASSIFIER_URL: prefilled.get(CONF_CLASSIFIER_URL, ""),
-            CONF_CLASSIFIER_MODEL: prefilled.get(CONF_CLASSIFIER_MODEL, ""),
-            CONF_CLASSIFIER_API_KEY: prefilled.get(CONF_CLASSIFIER_API_KEY, ""),
-        },
-    )
+    raise ValueError(f"Unsupported classifier: {kind}")
 
 
 async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str]) -> None:
@@ -238,9 +225,6 @@ async def _validate_classifier(hass, data: dict[str, Any], errors: dict[str, str
         if not data.get(CONF_CLASSIFIER_URL, "").startswith(("http://", "https://")):
             errors[CONF_CLASSIFIER_URL] = "invalid_url"
             return
-        if kind == CLASSIFIER_OPENAI and not data.get(CONF_CLASSIFIER_MODEL, "").strip():
-            errors[CONF_CLASSIFIER_MODEL] = "no_model"
-            return
     classifier = make_classifier(
         hass,
         kind,
@@ -265,10 +249,17 @@ def _switch_classifier(current: dict[str, Any], candidate: dict[str, Any]) -> No
     kind = candidate[CONF_CLASSIFIER]
     if kind == current[CONF_CLASSIFIER]:
         return
-    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF, CLASSIFIER_AI_TASK):
-        keys = [CONF_CLASSIFIER_URL, CONF_CLASSIFIER_MODEL]
-        if kind == CLASSIFIER_AI_TASK:
-            keys.append(CONF_CLASSIFIER_API_KEY)  # never used: the entity brings its own
+    if kind in (CLASSIFIER_JEV, CLASSIFIER_CLEF, CLASSIFIER_AI_TASK, CLASSIFIER_NAME_ONLY):
+        # The gate form does not contain endpoint fields.  Any value that still
+        # matches the old backend is therefore stale, including credentials and
+        # the decision-model entity; do not carry them into the new backend.
+        keys = (
+            CONF_CLASSIFIER_URL,
+            CONF_CLASSIFIER_MODEL,
+            CONF_CLASSIFIER_API_KEY,
+            CONF_CLASSIFIER_ACCOUNT,
+            CONF_CLASSIFIER_ENTITY,
+        )
         for key in keys:
             if candidate.get(key) == current.get(key):
                 candidate[key] = ""
@@ -411,6 +402,9 @@ class SmartListeningOptionsFlow(OptionsFlow):
         current = {**DEFAULTS, **self.config_entry.options}
         if user_input is not None:
             candidate = {**current, **user_input}
+            _clear_omitted(
+                user_input, candidate, (CONF_STT_DELEGATE, CONF_STT_FALLBACK)
+            )
             _switch_classifier(current, candidate)
             _validate_stt(candidate, errors)
             if not errors:

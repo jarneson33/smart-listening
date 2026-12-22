@@ -40,17 +40,15 @@ CONF_STT_FALLBACK = "stt_fallback"
 # Classifier backends
 CLASSIFIER_CLEF = "clef"
 CLASSIFIER_JEV = "jev"
-CLASSIFIER_OPENAI = "openai"
 CLASSIFIER_AI_TASK = "ai_task"
 CLASSIFIER_NAME_ONLY = "name_only"
 # Clef on Cloudflare is not a separate choice: there is one Clef entry, and entering a
 # Cloudflare account ID on it is what switches the backend to Workers AI.
-CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_JEV, CLASSIFIER_OPENAI, CLASSIFIER_AI_TASK, CLASSIFIER_NAME_ONLY]
+CLASSIFIERS = [CLASSIFIER_CLEF, CLASSIFIER_JEV, CLASSIFIER_AI_TASK, CLASSIFIER_NAME_ONLY]
 # Shown as the agent's device model.
 CLASSIFIER_DISPLAY_NAMES = {
     CLASSIFIER_CLEF: "Clef",
     CLASSIFIER_JEV: "Jev",
-    CLASSIFIER_OPENAI: "OpenAI-compatible",
     CLASSIFIER_AI_TASK: "Decision model",
     CLASSIFIER_NAME_ONLY: "Name only",
 }

@@ -15,11 +15,11 @@ Sibling projects: [MCP Assist](https://github.com/mike-nott/mcp-assist) and [Sma
 - ✅ **Natural Follow-ups**: The device listens again straight after each answer, so you can carry on without the name; each follow-up is judged too
 - ✅ **Name-Only Calls Stay Silent**: Say just "Nova" and it ignores you exactly like ignored side talk — no greeting, no open microphone (this fork's change; upstream greets "Hi, how can I help?")
 - ✅ **Commands Arrive Clean**: When your name opens the request, the assistant receives "turn on the lights" instead of "hey Nova turn on the lights", so automations can match the command itself (this fork's change)
-- ✅ **Echo Check**: The assistant's own reply, heard back through the microphone, is ignored, even when someone talks over it: only what they said is judged
+- ✅ **Echo Check**: A pure echo of the assistant's reply is ignored; if someone continues with a new request, that request is still judged
 - ✅ **Stop Means Stop**: "Stop.", "Shut up." or "Never mind." in a follow-up ends the conversation with no reply
 - ✅ **Short Commands Always Work**: "Nova, stop", "Nova, louder" and similar are answered without a model call
 - ✅ **Honest LEDs**: The thinking ring lights only once a request has been accepted, so the device stays dark while it ignores the TV
-- ✅ **Choice of Classifier**: Clef (local server or Cloudflare Workers AI), Jev (TypeSafe cloud), a Home Assistant decision model, any OpenAI-compatible endpoint, or no model at all
+- ✅ **Choice of Classifier**: Clef (local server or Cloudflare Workers AI), Jev (TypeSafe cloud), a Home Assistant decision model, or no model at all
 - ✅ **Several Assistants**: One config entry per assistant, each with its own names and conversation agent
 - ✅ **Per-Device Off Switch**: Turn Smart Listening off on any device to get the stock wake word behaviour
 - ✅ **Backup Agent**: If the main conversation agent is down, requests go to a backup; failing that, the assistant says it isn't available instead of staying silent
@@ -162,7 +162,9 @@ With the switch on:
 Open **Smart Listening → Configure** on the agent to change any setting. Configure opens on a menu that splits the settings in two: **Agent settings** (who answers forwarded requests, and what to call them) and **STT gate settings** (how overheard speech is judged and what transcribes it). Changes apply straight away, without a restart. The full reference lives in the docs:
 
 - **[Configuration reference](docs/configuration.md)** — every setting and its default, plus how to tune the thresholds
-- **[Classifiers](docs/classifiers.md)** — the classifier options (Clef, local or on Cloudflare Workers AI, Jev, a Home Assistant decision model, any OpenAI-compatible endpoint, name only) and measured comparisons
+- **[Classifiers](docs/classifiers.md)** — the classifier options (Clef, local or on Cloudflare Workers AI, Jev, a Home Assistant decision model, name only) and measured comparisons
+
+Upgrading from a version with the OpenAI-compatible classifier: entries using that backend stop gating until you re-select a classifier in **STT gate settings**. The backend was removed and no migration is applied.
 
 ## When the conversation agent is down
 
@@ -205,7 +207,7 @@ The agent judges a transcript *after* your speech-to-text engine has already run
 - **Fallback engine** (optional): tried when the first fails on a request; the audio is replayed to it.
 - **Enforced verdicts**: rejected speech gets an empty transcript — no reply, no TTS, nothing saved to the chat history. There is no dry-run mode: a gate that forwards rejections while logging them lets TV ghost wakes reach the agent with real side effects, so tuning happens through the decision log. The conversation agent judges nothing at all: whatever the gate lets through is forwarded, with the repeated address removed ("hey jarvis, play X" → "play X").
 
-The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are judged with the agent's own reply text instead of a second classifier call. Button-pressed requests always pass through. The decision log (`layer: "stt"`) records every verdict with scores and reasons.
+The gate reuses what the agent already tracks — last reply, open-microphone invitations, run starts — so echoes of a reply, side talk and ask-backs are judged with the agent's own reply text instead of a second classifier call. Non-speech button/wake-word requests pass through unless explicitly invited; an invited open-microphone run remains gated. Reply timing alone is not an invitation. The decision log (`layer: "stt"`) records every verdict with scores and reasons.
 
 ## Privacy
 

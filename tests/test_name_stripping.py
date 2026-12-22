@@ -42,6 +42,17 @@ def test_name_only_is_untouched():
     assert strip_addressed_name("jarvis", NAMES) == "jarvis"
 
 
+def test_number_before_name_is_not_an_address():
+    text = "123 Nova play Hotel California"
+    assert strip_addressed_name(text, ("Nova",)) == text
+
+
+def test_possessive_name_at_start_is_not_an_address():
+    names = ("Nova", "Jarvis")
+    for text in ("Nova's favorite song", "Nova’s favorite song", "Jarvis's favorite song"):
+        assert strip_addressed_name(text, names) == text
+
+
 def test_name_at_end_is_untouched():
     assert strip_addressed_name("play Jarvis", NAMES) == "play Jarvis"
 

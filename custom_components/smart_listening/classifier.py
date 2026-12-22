@@ -12,8 +12,7 @@ questions change, so keep them as they are. Jev has its own wording (see JevClas
 from __future__ import annotations
 
 import asyncio
-import json
-import re
+import math
 import time
 from typing import Any
 
@@ -25,7 +24,6 @@ from .const import (
     CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
     CLASSIFIER_JEV,
-    CLASSIFIER_OPENAI,
     CLASSIFIER_TIMEOUT,
     JEV_MODEL,
     JEV_URL,
@@ -100,13 +98,13 @@ class Classifier:
             # against 5/28 the other way round (2026-11-04 test set).
             questions = kind_question(assistant) | questions
         rec = await self.ask(f'Transcript: "{text}"', questions)
-        rec["p"] = ((rec.get("answers") or {}).get(ADDRESS) or {}).get("yes", 0.0)
+        _set_confidence(rec, ADDRESS, "yes")
         return rec
 
     async def followup(self, said: str, text: str, assistant: str) -> dict[str, Any]:
         """Probability ("p") that the speech continues the conversation after a reply."""
         rec = await self.ask(f'Assistant said: "{said[:500]}"\nNew speech: "{text}"', FOLLOWUP_QUESTIONS)
-        rec["p"] = ((rec.get("answers") or {}).get(FOLLOWUP) or {}).get("followup", 0.0)
+        _set_confidence(rec, FOLLOWUP, "followup")
         return rec
 
     async def ask(self, state: Any, questions: dict[str, Any], text_field: str | None = None) -> dict[str, Any]:
@@ -127,12 +125,52 @@ class Classifier:
         raise NotImplementedError
 
 
+def _set_confidence(rec: dict[str, Any], question: str, choice: str) -> None:
+    """Attach a validated decision probability, or surface a malformed response."""
+    if "error" in rec:
+        rec["p"] = 0.0
+        return
+    answers = rec.get("answers")
+    probabilities = answers.get(question) if isinstance(answers, dict) else None
+    value = probabilities.get(choice) if isinstance(probabilities, dict) else None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not 0 <= value <= 1
+    ):
+        rec["error"] = f"missing or invalid {choice!r} probability for {question!r}"
+        rec["p"] = 0.0
+    else:
+        rec["p"] = float(value)
+
+
 def _answer_probabilities(raw: dict[str, Any] | None) -> dict[str, dict[str, float]]:
-    """Turn a System One / ai_task "answers" mapping into per-choice probabilities."""
+    """Turn a System One / ai_task "answers" mapping into validated probabilities."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("classifier answers must be a mapping")
     answers: dict[str, dict[str, float]] = {}
-    for k, v in (raw or {}).items():
+    for key, value in raw.items():
+        if not isinstance(value, dict):
+            raise ValueError(f"classifier answer {key!r} must be a mapping")
         # Choice answers carry "probabilities"; yes/no (noul) answers a single "noul".
-        answers[k] = v.get("probabilities") or ({"noul": v["noul"]} if "noul" in v else {})
+        probabilities = value.get("probabilities") or ({"noul": value["noul"]} if "noul" in value else None)
+        if not isinstance(probabilities, dict) or not probabilities:
+            raise ValueError(f"classifier answer {key!r} has no probabilities")
+        clean: dict[str, float] = {}
+        for choice, probability in probabilities.items():
+            if (
+                not isinstance(choice, str)
+                or isinstance(probability, bool)
+                or not isinstance(probability, (int, float))
+                or not math.isfinite(probability)
+                or not 0 <= probability <= 1
+            ):
+                raise ValueError(f"classifier answer {key!r} has an invalid probability")
+            clean[choice] = float(probability)
+        answers[key] = clean
     return answers
 
 
@@ -185,7 +223,9 @@ class ClefClassifier(SystemOneClassifier):
 
     async def check(self) -> None:
         base = self.url.split("/v1/")[0].rstrip("/")
-        resp = await get_async_client(self.hass).get(f"{base}/health", timeout=10)
+        resp = await get_async_client(self.hass).get(
+            f"{base}/health", headers=self._headers(), timeout=10
+        )
         resp.raise_for_status()
 
 
@@ -314,69 +354,6 @@ class JevClassifier(SystemOneClassifier):
         return rec
 
 
-_JSON = re.compile(r"\{.*\}", re.S)
-_THINK = re.compile(r"<think>.*?</think>", re.S)
-
-
-class OpenAIClassifier(Classifier):
-    """Any OpenAI-compatible chat endpoint (Ollama, vLLM, llama.cpp, LM Studio, cloud APIs).
-
-    The model picks one choice and gives its confidence; the other choices share the rest.
-    """
-
-    def _endpoint(self) -> str:
-        url = self.url.rstrip("/")
-        return url if url.endswith("/chat/completions") else f"{url}/chat/completions"
-
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-
-    async def _ask(
-        self, state: str, questions: dict[str, Any], text_field: str | None = None
-    ) -> dict[str, dict[str, float]]:
-        client = get_async_client(self.hass)
-        answers: dict[str, dict[str, float]] = {}
-        for key, q in questions.items():
-            choices = list(q["criteria"])
-            listing = "\n".join(f'- "{c}": {desc}' for c, desc in q["criteria"].items())
-            resp = await client.post(
-                self._endpoint(),
-                headers=self._headers(),
-                json={
-                    "model": self.model,
-                    "temperature": 0,
-                    "max_tokens": 60,
-                    "messages": [
-                        {
-                            "role": "system",
-                            "content": "You classify speech overheard by a smart speaker. Reply with JSON only, "
-                            'in the form {"choice": "<one of the choice keys>", "confidence": <number from 0 to 1>}.',
-                        },
-                        {"role": "user", "content": f"{state}\n\n{q['question']}\n\nChoices:\n{listing}"},
-                    ],
-                },
-                timeout=CLASSIFIER_TIMEOUT,
-            )
-            resp.raise_for_status()
-            content = resp.json()["choices"][0]["message"]["content"] or ""
-            match = _JSON.search(_THINK.sub("", content))
-            if not match:
-                raise ValueError(f"no JSON in reply: {content[:80]!r}")
-            parsed = json.loads(match.group(0))
-            choice = str(parsed.get("choice", "")).strip().strip('"').lower()
-            if choice not in choices:
-                raise ValueError(f"unknown choice {choice!r}")
-            conf = min(max(float(parsed.get("confidence", 1.0)), 0.0), 1.0)
-            rest = (1.0 - conf) / max(len(choices) - 1, 1)
-            answers[key] = {c: round(conf if c == choice else rest, 4) for c in choices}
-        return answers
-
-    async def check(self) -> None:
-        base = self._endpoint().rsplit("/chat/completions", 1)[0]
-        resp = await get_async_client(self.hass).get(f"{base}/models", headers=self._headers(), timeout=10)
-        resp.raise_for_status()
-
-
 def make_classifier(
     hass: HomeAssistant,
     kind: str,
@@ -396,8 +373,6 @@ def make_classifier(
         return ClefClassifier(hass, url, model, api_key, clef_field)
     if kind == CLASSIFIER_JEV:
         return JevClassifier(hass, url, model, api_key)
-    if kind == CLASSIFIER_OPENAI:
-        return OpenAIClassifier(hass, url, model, api_key)
     if kind == CLASSIFIER_AI_TASK:
         return AITaskClassifier(hass, entity_id)
     return None

@@ -10,6 +10,7 @@ from custom_components.smart_listening.const import (
     CLASSIFIER_AI_TASK,
     CLASSIFIER_CLEF,
     CLASSIFIER_JEV,
+    CLASSIFIER_NAME_ONLY,
     CONF_ADDRESS_THRESHOLD,
     CONF_AGENT_TIMEOUT,
     CONF_BACKUP_AGENT,
@@ -346,3 +347,18 @@ def test_classifier_step_prefills_the_stored_values():
     hass, _ = _hass(states=[DECIDER])
     _fields, suggested = cf._classifier_fields(CLASSIFIER_AI_TASK, hass, prefilled={CONF_CLASSIFIER_ENTITY: "ai_task.decider"})
     assert suggested[CONF_CLASSIFIER_ENTITY] == "ai_task.decider"
+
+
+def test_omitted_optional_stt_engines_clear_stored_values():
+    flow, seen, _ = _options_flow(
+        {
+            CONF_CLASSIFIER: CLASSIFIER_CLEF,
+            CONF_NAMES: "Nova",
+            CONF_TARGET_AGENT: "conversation.main",
+            CONF_STT_DELEGATE: "stt.primary",
+            CONF_STT_FALLBACK: "stt.backup",
+        }
+    )
+    asyncio.run(flow.async_step_gate({CONF_CLASSIFIER: CLASSIFIER_NAME_ONLY}))
+    assert seen["entry"][CONF_STT_DELEGATE] == ""
+    assert seen["entry"][CONF_STT_FALLBACK] == ""
