@@ -10,8 +10,8 @@
 #
 # Requires ESPHome >= 2026.11.0 (Smart Listening needs the wake-word-audio forwarding
 # that landed in 2026.11). The Satellite1 firmware itself only compiles against 2026.11
-# with FutureProofHomes/Satellite1-ESPHome PR #618 (branch fix/esphome-2026.11-audio-dacs
-# on romiroprg/Satellite1-ESPHome) until that fix is merged and released.
+# since FutureProofHomes/Satellite1-ESPHome#618 (merged into develop as 07956f3 on
+# 2026-12-21); no official release ships it yet, so the examples pin that commit.
 #
 # Differences from smart-listening.yaml (this file's own deltas only — the LED
 # phase, wake-word-LED, and ducking changes are shared and already in both):

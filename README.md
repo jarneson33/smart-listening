@@ -117,14 +117,14 @@ The package is written against stock firmware 26.9.0. It replaces some of the st
 
 **Satellite1**
 
-The Satellite1 firmware itself does not compile against 2026.11 until [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) lands — until then, take both the base config and the custom components from `romiroprg/Satellite1-ESPHome` branch `fix/esphome-2026.11-audio-dacs` (the example below is set up that way). No XMOS override is needed: the branch defaults `xmos_fw_version` to `v1.2.0-beta.0` and auto-flashes it to the XMOS on first boot. (Older guides said to pin `v1.1.0-beta.2` because `v1.1.0-beta.1` had a memory crash that killed the mic; that is obsolete — if audio ever misbehaves on the new default, fall back to `v1.1.0` stable.)
+The Satellite1 firmware compiles against 2026.11 since [FutureProofHomes/Satellite1-ESPHome#618](https://github.com/FutureProofHomes/Satellite1-ESPHome/pull/618) merged into upstream `develop` on 2026-12-21 (merge commit `07956f3`, which is still the tip of `develop`). No official release ships it yet — v0.3.0 still builds on 2026.10.2 — so the examples pin upstream to that exact commit for reproducibility; move the pins to a release tag once one ships. No XMOS override is needed: that commit defaults `xmos_fw_version` to `v1.2.0-beta.0` and auto-flashes it to the XMOS on first boot. (Older guides said to pin `v1.1.0-beta.2` because `v1.1.0-beta.1` had a memory crash that killed the mic; that is obsolete — if audio ever misbehaves on the new default, fall back to `v1.1.0` stable.)
 
 1. Copy [`esphome/smart-listening-sat1.yaml`](esphome/smart-listening-sat1.yaml) to `/config/esphome/packages/smart-listening-sat1.yaml`
 2. In the Device Builder, edit the Satellite1 and add the package **after** the Satellite1 base package:
 
    ```yaml
    packages:
-     satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
+     satellite1: github://FutureProofHomes/Satellite1-ESPHome/config/satellite1.yaml@07956f31b57291ccc3612eb9daa6d77404165810
      smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@main
    ```
 

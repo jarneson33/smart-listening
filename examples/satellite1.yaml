@@ -5,16 +5,18 @@
 # Satellite1 base config already defines them and provisions Wi-Fi via Bluetooth
 # (Improv) on first boot.
 #
-# Both the config and the custom components come from the PR #618 branch
-# (FutureProofHomes/Satellite1-ESPHome#618) so they stay self-consistent — that
-# branch is currently the only known state that compiles Sat1 against 2026.11.
-# Once the PR merges and a release ships, switch the satellite1 pin back to that
-# release tag and delete the two ext_comp_* substitutions.
+# Both the config and the custom components come from upstream
+# FutureProofHomes/Satellite1-ESPHome, pinned to the merge commit of PR #618
+# on develop (07956f31b572...) — the first upstream state that compiles Sat1
+# against 2026.11, and develop has not moved since. No official release ships
+# it yet (v0.3.0 still builds on 2026.10.2); once one does, switch the
+# satellite1 pin to that release tag.
 #
-# No XMOS override needed: the branch defaults xmos_fw_version to v1.2.0-beta.0
-# and auto-flashes it to the XMOS on first boot. The old v1.1.0-beta.1 ->
-# v1.1.0-beta.2 crash workaround is obsolete; if audio ever misbehaves on the
-# new default, set xmos_fw_version: v1.1.0 (stable) as a fallback.
+# No XMOS override needed: this commit defaults xmos_fw_version to
+# v1.2.0-beta.0 and auto-flashes it to the XMOS on first boot. The old
+# v1.1.0-beta.1 -> v1.1.0-beta.2 crash workaround is obsolete; if audio ever
+# misbehaves on the new default, set xmos_fw_version: v1.1.0 (stable) as a
+# fallback.
 #
 # Pin the smart_listening ref to a release tag (shown) so branch moves don't
 # silently change your firmware.
@@ -22,9 +24,9 @@
 substitutions:
   node_name: sat1-smart-listening
   friendly_name: "Satellite1 Smart Listening"
-  ext_comp_repo_url: https://github.com/romiroprg/Satellite1-ESPHome
-  ext_comp_repo_ref: fix/esphome-2026.11-audio-dacs
+  ext_comp_repo_url: https://github.com/FutureProofHomes/Satellite1-ESPHome
+  ext_comp_repo_ref: 07956f31b57291ccc3612eb9daa6d77404165810
 
 packages:
-  satellite1: github://romiroprg/Satellite1-ESPHome/config/satellite1.yaml@fix/esphome-2026.11-audio-dacs
+  satellite1: github://FutureProofHomes/Satellite1-ESPHome/config/satellite1.yaml@07956f31b57291ccc3612eb9daa6d77404165810
   smart_listening: github://jarneson33/smart-listening/esphome/smart-listening-sat1.yaml@v0.11.0
